@@ -6,6 +6,8 @@ services:
       - "5000:5000"
     volumes:
       - uploads_data:/app/uploads
+      # Cronclaw mTLS client cert, key and CA (PEM), kept outside the repo. Read-only.
+      - ${CRONCLAW_TLS_DIR:-/home/runner/cronclaw-mtls}:/run/cronclaw-mtls:ro
     environment:
       - NODE_ENV=development
       - DATABASE_URL=postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-chat_app}?sslmode=disable
@@ -41,8 +43,11 @@ services:
       - OLLAMA_CF_CLIENT_ID=${OLLAMA_CF_CLIENT_ID}
       - OLLAMA_CF_CLIENT_SECRET=${OLLAMA_CF_CLIENT_SECRET}
       - SYSTEM_MODEL=${SYSTEM_MODEL:-gpt-4o}
-      - CRONCLAW_URL=${CRONCLAW_URL:-http://192.168.2.119:8787}
+      - CRONCLAW_URL=${CRONCLAW_URL:-https://192.168.2.119:8443}
       - CRONCLAW_LAN_HOSTS=${CRONCLAW_LAN_HOSTS:-ai.home}
+      - CRONCLAW_TLS_CERT=${CRONCLAW_TLS_CERT:-/run/cronclaw-mtls/llm-ui.crt}
+      - CRONCLAW_TLS_KEY=${CRONCLAW_TLS_KEY:-/run/cronclaw-mtls/llm-ui.key}
+      - CRONCLAW_TLS_CA=${CRONCLAW_TLS_CA:-/run/cronclaw-mtls/ca.crt}
       - CF_ACCESS_TEAM_DOMAIN=${CF_ACCESS_TEAM_DOMAIN:-frohrer.cloudflareaccess.com}
       - CF_ACCESS_AUD=${CF_ACCESS_AUD:-666f6e773ba0599660a732657f65b38d9ecd743a95be5bc547eacec606cf067b}
     depends_on:

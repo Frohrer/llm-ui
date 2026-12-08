@@ -17,6 +17,7 @@ import CronclawRunPage from "@/pages/cronclaw-run";
 import CronclawChatPage from "@/pages/cronclaw-chat";
 import { CronclawRunsPage, CronclawTaskEditPage, CronclawTaskPage, CronclawTasksPage } from "@/pages/cronclaw-tasks";
 import { CronclawCredentialsPage, CronclawInstructionsPage, CronclawRulesPage } from "@/pages/cronclaw-settings";
+import { CronclawPromptPage, CronclawPromptsPage, CronclawSettingsPage } from "@/pages/cronclaw-config";
 import NotFound from "@/pages/not-found";
 import AuthPage from "@/pages/auth";
 
@@ -60,6 +61,9 @@ function Router() {
       <Route path="/cronclaw/hosts"><Redirect to="/cronclaw/credentials" /></Route>
       <Route path="/cronclaw/rules" component={CronclawRulesPage} />
       <Route path="/cronclaw/instructions" component={CronclawInstructionsPage} />
+      <Route path="/cronclaw/prompts" component={CronclawPromptsPage} />
+      <Route path="/cronclaw/prompts/:name">{(p) => <CronclawPromptPage name={p.name} />}</Route>
+      <Route path="/cronclaw/settings" component={CronclawSettingsPage} />
       <Route path="/cronclaw/runs/:id" component={CronclawRunPage} />
       <Route path="/cronclaw/chat/:id" component={CronclawChatPage} />
       <Route component={NotFound} />

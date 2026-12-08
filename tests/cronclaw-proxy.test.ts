@@ -85,10 +85,13 @@ async function main() {
     ["GET", "secrets"], ["POST", "tasks"], ["PATCH", "tasks/x"], ["DELETE", "tasks/x"], ["DELETE", "secrets/OPENAI_KEY"],
     ["GET", "ssh"], ["POST", "ssh/h1/verify"], ["POST", "ssh/h1/revoke"], ["POST", "ssh/h1/removed"], ["DELETE", "ssh/h1"],
     ["GET", "instructions"], ["POST", "instructions"], ["POST", "instructions/restore"], ["GET", "rules"],
+    ["GET", "prompts"], ["GET", "prompts/run-preamble"], ["POST", "prompts/chat"], ["POST", "prompts/ssh-none/restore"],
+    ["POST", "prompts/ssh-none/reset"], ["GET", "settings"], ["PATCH", "settings"], ["POST", "settings/restore"],
   ]) {
     assert.ok(isAllowedCronclawRoute(m, p), `${m} ${p} should be allowed`);
   }
-  for (const [m, p] of [["POST", "tasks/x"], ["GET", "runs/../secrets"], ["GET", "tasks/.."], ["POST", "asks/1/delivered"], ["PUT", "tasks/x"], ["DELETE", "runs/r1"], ["POST", "ssh/h1/install"], ["GET", "notify"]]) {
+  for (const [m, p] of [["POST", "tasks/x"], ["GET", "runs/../secrets"], ["GET", "tasks/.."], ["POST", "asks/1/delivered"], ["PUT", "tasks/x"], ["DELETE", "runs/r1"], ["POST", "ssh/h1/install"], ["GET", "notify"],
+    ["DELETE", "prompts/chat"], ["POST", "prompts/../settings"], ["POST", "prompts/Chat"], ["POST", "settings"], ["PATCH", "prompts/chat"], ["POST", "prompts/chat/delete"]]) {
     assert.ok(!isAllowedCronclawRoute(m, p), `${m} ${p} should be blocked`);
   }
 
