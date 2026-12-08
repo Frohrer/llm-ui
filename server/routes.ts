@@ -12,6 +12,7 @@ import toolsRoutes from "./routes/tools";
 import customToolsRoutes from "./routes/custom-tools";
 import userPreferencesRoutes from "./routes/user-preferences";
 import memoryRouter from "./routes/memory";
+import cronclawRouter from "./routes/cronclaw";
 import adminModelsRouter from "./routes/admin/models";
 import adminPiiRouter from "./routes/admin/pii";
 import {
@@ -266,6 +267,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // Persistent-memory management (each user sees and deletes only their own)
   app.use('/api/memory', memoryRouter);
+  app.use('/api/cronclaw', cronclawRouter);
 
   // Register admin routes (require admin role)
   app.use('/api/admin/models', requireAdmin, adminModelsRouter);

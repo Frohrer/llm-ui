@@ -1,0 +1,200 @@
+import { Router, type Request, type Response, type NextFunction } from "express";
+import { Readable } from "stream";
+import { createRemoteJWKSet, jwtVerify } from "jose";
+
+// Proxy to Cronclaw (Gorbachev's dashboard API on the Mac mini).
+// Cronclaw has no auth of its own: whoever reaches it acts as the owner.
+// So this router is the only gate, and it only opens for:
+//   1. a request carrying a Cloudflare Access JWT that verifies against the
+//      team's keys and this app's AUD, for an admin email, or
+//   2. a LAN request: Host is one of CRONCLAW_LAN_HOSTS (default ai.home)
+//      and none of the headers Cloudflare stamps on tunnelled traffic exist.
+// The browser never talks to Cronclaw directly.
+
+const CRONCLAW_URL = (process.env.CRONCLAW_URL || "http://192.168.2.119:8787").replace(/\/+$/, "");
+const CF_TEAM_DOMAIN = process.env.CF_ACCESS_TEAM_DOMAIN || "frohrer.cloudflareaccess.com";
+const CF_AUD = process.env.CF_ACCESS_AUD || "";
+const LAN_HOSTS = new Set(
+  (process.env.CRONCLAW_LAN_HOSTS ?? "ai.home")
+    .split(",")
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean),
+);
+const ADMIN_EMAILS = new Set(
+  (process.env.ADMIN_EMAILS || "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean),
+);
+const CONNECT_TIMEOUT_MS = 8000;
+
+const jwks = createRemoteJWKSet(new URL(`https://${CF_TEAM_DOMAIN}/cdn-cgi/access/certs`));
+
+// Headers Cloudflare adds to every request that passes through its edge.
+// A client can't remove them, so their presence means "not LAN".
+const CLOUDFLARE_HEADERS = ["cf-ray", "cf-connecting-ip", "cf-access-jwt-assertion", "cf-visitor"];
+
+type Access = { allowed: true; via: "cloudflare" | "lan"; email?: string } | { allowed: false; reason: string };
+
+function readCookie(req: Request, name: string): string | undefined {
+  const raw = req.headers.cookie;
+  if (!raw) return undefined;
+  for (const part of raw.split(";")) {
+    const [k, ...v] = part.trim().split("=");
+    if (k === name) return decodeURIComponent(v.join("="));
+  }
+  return undefined;
+}
+
+export async function checkCronclawAccess(req: Request): Promise<Access> {
+  const token =
+    (req.headers["cf-access-jwt-assertion"] as string | undefined) || readCookie(req, "CF_Authorization");
+
+  if (token) {
+    if (!CF_AUD) return { allowed: false, reason: "CF_ACCESS_AUD not configured" };
+    try {
+      const { payload } = await jwtVerify(token, jwks, {
+        issuer: `https://${CF_TEAM_DOMAIN}`,
+        audience: CF_AUD,
+      });
+      const email = typeof payload.email === "string" ? payload.email.toLowerCase() : "";
+      if (!email) return { allowed: false, reason: "token has no email" };
+      const dbAdmin = req.user?.email?.toLowerCase() === email && req.user.is_admin;
+      if (ADMIN_EMAILS.has(email) || dbAdmin) return { allowed: true, via: "cloudflare", email };
+      return { allowed: false, reason: "not an admin" };
+    } catch {
+      return { allowed: false, reason: "invalid Cloudflare token" };
+    }
+  }
+
+  const host = (req.headers.host || "").toLowerCase().replace(/:\d+$/, "");
+  const viaCloudflare = CLOUDFLARE_HEADERS.some((h) => req.headers[h] !== undefined);
+  if (!viaCloudflare && LAN_HOSTS.has(host)) return { allowed: true, via: "lan" };
+
+  return { allowed: false, reason: "no Cloudflare login" };
+}
+
+async function requireCronclawAccess(req: Request, res: Response, next: NextFunction) {
+  const access = await checkCronclawAccess(req);
+  if (!access.allowed) return res.status(403).json({ error: "forbidden", reason: access.reason });
+  next();
+}
+
+// Allowlist. Anything not matched here is a 404 and never reaches Cronclaw.
+// Secrets, ssh, instructions, notify and task create/edit/delete stay on cronclaw.home.
+const SEG = "[A-Za-z0-9_-][A-Za-z0-9_.-]*"; // no leading dot: rules out "." and ".."
+const ROUTES: Record<"GET" | "POST", RegExp[]> = {
+  GET: [
+    /^me$/,
+    /^overview$/,
+    /^tasks$/,
+    new RegExp(`^tasks/${SEG}$`),
+    /^runs$/,
+    new RegExp(`^runs/${SEG}$`),
+    new RegExp(`^runs/${SEG}/stream$`),
+    new RegExp(`^runs/${SEG}/raw$`),
+    /^chat$/,
+    new RegExp(`^chat/${SEG}$`),
+    new RegExp(`^uploads/${SEG}$`),
+    /^asks$/,
+    /^cron$/,
+  ],
+  POST: [
+    new RegExp(`^tasks/${SEG}/run$`),
+    new RegExp(`^runs/${SEG}/abort$`),
+    new RegExp(`^runs/${SEG}/steer$`),
+    /^chat$/,
+    new RegExp(`^chat/${SEG}$`),
+    /^chat\/uploads$/,
+    new RegExp(`^asks/${SEG}/answer$`),
+  ],
+};
+
+export function isAllowedCronclawRoute(method: string, path: string): boolean {
+  const list = ROUTES[method as "GET" | "POST"];
+  return !!list && list.some((re) => re.test(path));
+}
+
+const FORWARD_REQUEST_HEADERS = ["content-type", "accept", "last-event-id"];
+const FORWARD_RESPONSE_HEADERS = ["content-type", "content-disposition", "cache-control", "etag", "last-modified"];
+
+function requestBody(req: Request): BodyInit | undefined {
+  if (req.method === "GET" || req.method === "HEAD") return undefined;
+  // express.json() already consumed JSON bodies; it keeps the raw bytes.
+  const raw = (req as any).rawBody as Buffer | undefined;
+  if (raw) return raw;
+  const type = (req.headers["content-type"] || "").toLowerCase();
+  if (type.startsWith("application/x-www-form-urlencoded")) {
+    return new URLSearchParams(req.body as Record<string, string>).toString();
+  }
+  if (type.startsWith("application/json")) return JSON.stringify(req.body ?? {});
+  // Multipart and anything else is still an unread stream.
+  return Readable.toWeb(req) as unknown as BodyInit;
+}
+
+const router = Router();
+
+router.get("/_access", async (req, res) => {
+  const access = await checkCronclawAccess(req);
+  res.json(access.allowed ? { allowed: true, via: access.via } : { allowed: false });
+});
+
+router.use(requireCronclawAccess);
+
+router.all("/*", async (req, res) => {
+  const path = req.path.replace(/^\/+/, "");
+  if (!isAllowedCronclawRoute(req.method, path)) return res.status(404).json({ error: "not found" });
+
+  const query = req.originalUrl.includes("?") ? req.originalUrl.slice(req.originalUrl.indexOf("?")) : "";
+  const target = `${CRONCLAW_URL}/api/${path}${query}`;
+
+  const headers: Record<string, string> = {};
+  for (const h of FORWARD_REQUEST_HEADERS) {
+    const v = req.headers[h];
+    if (typeof v === "string") headers[h] = v;
+  }
+
+  const controller = new AbortController();
+  const connectTimer = setTimeout(() => controller.abort(), CONNECT_TIMEOUT_MS);
+  res.on("close", () => controller.abort());
+
+  let upstream: globalThis.Response;
+  try {
+    const body = requestBody(req);
+    upstream = await fetch(target, {
+      method: req.method,
+      headers,
+      body,
+      signal: controller.signal,
+      redirect: "manual",
+      // @ts-expect-error Node's fetch needs this for streamed request bodies
+      duplex: body instanceof ReadableStream ? "half" : undefined,
+    });
+  } catch {
+    clearTimeout(connectTimer);
+    if (!res.headersSent) res.status(502).json({ error: "offline" });
+    return;
+  }
+  clearTimeout(connectTimer);
+
+  res.status(upstream.status);
+  for (const h of FORWARD_RESPONSE_HEADERS) {
+    const v = upstream.headers.get(h);
+    if (v) res.setHeader(h, v);
+  }
+
+  const isStream = (upstream.headers.get("content-type") || "").includes("text/event-stream");
+  if (isStream) {
+    res.setHeader("Cache-Control", "no-cache, no-transform");
+    res.setHeader("Connection", "keep-alive");
+    res.setHeader("X-Accel-Buffering", "no"); // tell nginx not to buffer
+    res.flushHeaders();
+  }
+
+  if (!upstream.body) return res.end();
+  const nodeStream = Readable.fromWeb(upstream.body as any);
+  nodeStream.on("error", () => res.end());
+  nodeStream.pipe(res);
+});
+
+export default router;

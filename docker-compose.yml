@@ -40,6 +40,10 @@ services:
       - OLLAMA_CF_CLIENT_ID=${OLLAMA_CF_CLIENT_ID}
       - OLLAMA_CF_CLIENT_SECRET=${OLLAMA_CF_CLIENT_SECRET}
       - SYSTEM_MODEL=${SYSTEM_MODEL:-gpt-4o}
+      - CRONCLAW_URL=${CRONCLAW_URL:-http://192.168.2.119:8787}
+      - CRONCLAW_LAN_HOSTS=${CRONCLAW_LAN_HOSTS:-ai.home}
+      - CF_ACCESS_TEAM_DOMAIN=${CF_ACCESS_TEAM_DOMAIN:-frohrer.cloudflareaccess.com}
+      - CF_ACCESS_AUD=${CF_ACCESS_AUD:-666f6e773ba0599660a732657f65b38d9ecd743a95be5bc547eacec606cf067b}
     depends_on:
       - db
     restart: unless-stopped

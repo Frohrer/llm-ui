@@ -11,6 +11,9 @@ import CustomToolsPage from "@/pages/custom-tools";
 import MemoryPage from "@/pages/memory";
 import VoiceChat from "@/pages/voice-chat";
 import KnowledgePage from "@/pages/knowledge";
+import CronclawPage from "@/pages/cronclaw";
+import CronclawRunPage from "@/pages/cronclaw-run";
+import CronclawChatPage from "@/pages/cronclaw-chat";
 import NotFound from "@/pages/not-found";
 import AuthPage from "@/pages/auth";
 
@@ -41,6 +44,9 @@ function Router() {
       <Route path="/voice-chat" component={VoiceChat} />
       <Route path="/voice-chat/:id" component={VoiceChat} />
       <Route path="/knowledge" component={KnowledgePage} />
+      <Route path="/cronclaw" component={CronclawPage} />
+      <Route path="/cronclaw/runs/:id" component={CronclawRunPage} />
+      <Route path="/cronclaw/chat/:id" component={CronclawChatPage} />
       <Route component={NotFound} />
     </Switch>
   );
