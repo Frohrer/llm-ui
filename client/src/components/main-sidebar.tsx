@@ -1,12 +1,13 @@
 import { Link, useLocation } from "wouter";
 import { useUser } from "@/hooks/use-user";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { MessageCircle, Plus, BarChart3, Wrench, Mic, Settings, ShieldCheck, Brain } from "lucide-react";
+import { MessageCircle, Plus, BarChart3, Wrench, Mic, Settings, ShieldCheck, Brain, CalendarClock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useEffect, useRef, useState } from "react";
 import { Conversation } from "@/lib/llm/types";
 import { UserProfileSheet } from "@/components/user-profile-sheet";
+import { useCronclawAccess } from "@/components/cronclaw/shared";
 
 interface MainSidebarProps {
   activeConversation?: Conversation;
@@ -23,6 +24,7 @@ export function MainSidebar({
   onClose,
 }: MainSidebarProps) {
   const { user } = useUser();
+  const cronclaw = useCronclawAccess();
   const [location, setLocation] = useLocation();
   const [hideNsfw, setHideNsfw] = useState(() => {
     const stored = localStorage.getItem("nsfw-visibility");
@@ -97,6 +99,14 @@ export function MainSidebar({
             Memory
           </a>
         </Link>
+        {cronclaw.data?.allowed && (
+          <Link href="/cronclaw">
+            <a className={navLinkClass("/cronclaw")}>
+              <CalendarClock className="h-4 w-4 shrink-0" />
+              Cronclaw
+            </a>
+          </Link>
+        )}
         <Link href="/voice-chat">
           <a className={navLinkClass("/voice-chat")}>
             <Mic className="h-4 w-4 shrink-0" />
