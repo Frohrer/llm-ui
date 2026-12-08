@@ -81,7 +81,14 @@ async function main() {
   for (const [m, p] of [["GET", "overview"], ["GET", "runs/abc-1/stream"], ["GET", "runs/abc/raw"], ["POST", "chat/uploads"], ["POST", "asks/12/answer"]]) {
     assert.ok(isAllowedCronclawRoute(m, p), `${m} ${p} should be allowed`);
   }
-  for (const [m, p] of [["GET", "secrets"], ["POST", "tasks"], ["POST", "tasks/x"], ["GET", "runs/../secrets"], ["GET", "tasks/.."], ["DELETE", "tasks/x"], ["POST", "asks/1/delivered"], ["GET", "ssh"]]) {
+  for (const [m, p] of [
+    ["GET", "secrets"], ["POST", "tasks"], ["PATCH", "tasks/x"], ["DELETE", "tasks/x"], ["DELETE", "secrets/OPENAI_KEY"],
+    ["GET", "ssh"], ["POST", "ssh/h1/verify"], ["POST", "ssh/h1/revoke"], ["POST", "ssh/h1/removed"], ["DELETE", "ssh/h1"],
+    ["GET", "instructions"], ["POST", "instructions"], ["POST", "instructions/restore"], ["GET", "rules"],
+  ]) {
+    assert.ok(isAllowedCronclawRoute(m, p), `${m} ${p} should be allowed`);
+  }
+  for (const [m, p] of [["POST", "tasks/x"], ["GET", "runs/../secrets"], ["GET", "tasks/.."], ["POST", "asks/1/delivered"], ["PUT", "tasks/x"], ["DELETE", "runs/r1"], ["POST", "ssh/h1/install"], ["GET", "notify"]]) {
     assert.ok(!isAllowedCronclawRoute(m, p), `${m} ${p} should be blocked`);
   }
 
@@ -117,10 +124,10 @@ async function main() {
 
   // Not on the allowlist: 404, and never reaches upstream
   const before = upstreamHits.length;
-  assert.equal((await get("/secrets", lan)).status, 404);
+  assert.equal((await get("/notify", lan)).status, 404);
   assert.equal((await get("/runs/..%2Fsecrets", lan)).status, 404);
-  assert.equal((await post("/tasks", { ...lan, "content-type": "application/json" }, "{}")).status, 404);
   assert.equal((await post("/asks/1/delivered", { ...lan, "content-type": "application/json" }, "{}")).status, 404);
+  assert.equal((await call(port, "PUT", P + "/tasks/x", { ...lan, "content-type": "application/json" }, "{}")).status, 404);
   assert.equal(upstreamHits.length, before, "blocked routes never hit cronclaw");
 
   // JSON body and query string pass through
@@ -168,6 +175,23 @@ async function main() {
   // Other routes keep their query untouched (file names with spaces etc.)
   await post("/chat/uploads?name=my%20file.txt&from=3", { ...lan, "content-type": "application/octet-stream" }, Buffer.from("x"));
   assert.equal(upstreamHits.at(-1)!.url, "/api/chat/uploads?name=my%20file.txt&from=3");
+
+  // PATCH carries its JSON body; DELETE goes through with no body at all
+  r = await call(port, "PATCH", P + "/tasks/deps-bump", { ...lan, "content-type": "application/json" }, JSON.stringify({ enabled: false }));
+  assert.equal(r.status, 200);
+  hit = upstreamHits.at(-1)!;
+  assert.equal(hit.method, "PATCH");
+  assert.equal(hit.body, '{"enabled":false}');
+  r = await call(port, "DELETE", P + "/secrets/OPENAI_KEY", lan);
+  assert.equal(r.status, 200);
+  hit = upstreamHits.at(-1)!;
+  assert.equal(hit.method, "DELETE");
+  assert.equal(hit.url, "/api/secrets/OPENAI_KEY");
+  assert.equal(hit.body, "");
+
+  // Writes still need access: a tunnelled request can't delete anything
+  r = await call(port, "DELETE", P + "/tasks/deps-bump", { host: "ai.frohrer.com", "cf-ray": "x" });
+  assert.equal(r.status, 403);
 
   // Cronclaw down: 502 { error: "offline" }
   fake.close();
