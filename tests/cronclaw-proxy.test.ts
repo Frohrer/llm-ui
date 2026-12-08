@@ -149,6 +149,26 @@ async function main() {
   assert.match(r.text, /event: done/);
   assert.equal(upstreamHits.find((h) => h.url.startsWith("/api/runs/r1/stream"))!.lastEventId, "10");
 
+  // ?from= on the stream becomes Last-Event-ID and is not forwarded itself
+  await get("/runs/r1/stream?from=4096", lan);
+  hit = upstreamHits.at(-1)!;
+  assert.equal(hit.url, "/api/runs/r1/stream");
+  assert.equal(hit.lastEventId, "4096");
+
+  // The browser's own reconnect header wins over ?from=
+  await get("/runs/r1/stream?from=4096", { ...lan, "last-event-id": "5000" });
+  assert.equal(upstreamHits.at(-1)!.lastEventId, "5000");
+
+  // Junk ?from= is dropped, not forwarded
+  await get("/runs/r1/stream?from=abc", lan);
+  hit = upstreamHits.at(-1)!;
+  assert.equal(hit.url, "/api/runs/r1/stream");
+  assert.equal(hit.lastEventId, undefined);
+
+  // Other routes keep their query untouched (file names with spaces etc.)
+  await post("/chat/uploads?name=my%20file.txt&from=3", { ...lan, "content-type": "application/octet-stream" }, Buffer.from("x"));
+  assert.equal(upstreamHits.at(-1)!.url, "/api/chat/uploads?name=my%20file.txt&from=3");
+
   // Cronclaw down: 502 { error: "offline" }
   fake.close();
   fake.closeAllConnections();

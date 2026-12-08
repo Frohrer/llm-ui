@@ -15,26 +15,44 @@ const TIMELINE = cn(
 );
 
 /**
- * Live timeline. Cronclaw's stream replays the timeline from the start and then
- * follows it, so while a run is live we render only what the stream sends.
+ * Live timeline. Cronclaw's stream starts tailing at the END of the transcript
+ * unless told where to begin, so we render the timeline the GET returned and
+ * resume the stream from that same byte offset (transcript.sourceSize). The
+ * offset is taken once, at mount: later polls of the run must not move it, or
+ * entries would repeat.
  */
-function LiveTimeline({ runId, onDone, scroller }: { runId: string; onDone: () => void; scroller: React.RefObject<HTMLDivElement> }) {
+function LiveTimeline({
+  runId,
+  initialHtml,
+  from,
+  onDone,
+  scroller,
+}: {
+  runId: string;
+  initialHtml: string | null;
+  from: number | null;
+  onDone: () => void;
+  scroller: React.RefObject<HTMLDivElement>;
+}) {
+  const [start] = useState(() => ({ html: initialHtml, from }));
   const [entries, setEntries] = useState<string[]>([]);
   const [state, setState] = useState<"connecting" | "open" | "lost">("connecting");
   const follow = useRef(true);
 
   useEffect(() => {
-    const es = new EventSource(`/api/cronclaw/runs/${encodeURIComponent(runId)}/stream`);
+    // No transcript yet: omit ?from and the stream begins at 0.
+    const qs = start.from !== null ? `?from=${start.from}` : "";
+    const es = new EventSource(`/api/cronclaw/runs/${encodeURIComponent(runId)}/stream${qs}`);
     es.onopen = () => setState("open");
     es.addEventListener("entry", (e) => setEntries((prev) => [...prev, (e as MessageEvent).data]));
     es.addEventListener("done", () => {
       es.close();
       onDone();
     });
-    // EventSource reconnects on its own and resumes via Last-Event-ID.
+    // On reconnect the browser sends Last-Event-ID, which the proxy prefers over ?from.
     es.onerror = () => setState(es.readyState === EventSource.CLOSED ? "lost" : "connecting");
     return () => es.close();
-  }, [runId, onDone]);
+  }, [runId, onDone, start]);
 
   useEffect(() => {
     const el = scroller.current;
@@ -52,7 +70,8 @@ function LiveTimeline({ runId, onDone, scroller }: { runId: string; onDone: () =
   }, [entries, scroller]);
 
   return (
-    <div>
+    <div data-testid="live-timeline">
+      {start.html && <Html html={start.html} className={TIMELINE} />}
       {entries.map((html, i) => <Html key={i} html={html} className={TIMELINE} />)}
       <div className="flex items-center gap-2 pt-3 text-xs text-muted-foreground">
         {state === "lost" ? (
@@ -209,7 +228,14 @@ export default function CronclawRunPage() {
             <h2 className="mb-2 px-1 text-sm font-semibold">Timeline</h2>
             <div className="rounded-2xl border bg-muted/20 px-4 py-2">
               {live ? (
-                <LiveTimeline runId={d!.run.id} onDone={onDone} scroller={scroller} />
+                <LiveTimeline
+                  key={d!.run.id}
+                  runId={d!.run.id}
+                  initialHtml={d!.html.timeline}
+                  from={d!.transcript ? d!.transcript.sourceSize : null}
+                  onDone={onDone}
+                  scroller={scroller}
+                />
               ) : d!.html.timeline ? (
                 <Html html={d!.html.timeline} className={TIMELINE} />
               ) : (

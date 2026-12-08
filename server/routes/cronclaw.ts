@@ -145,14 +145,27 @@ router.all("/*", async (req, res) => {
   const path = req.path.replace(/^\/+/, "");
   if (!isAllowedCronclawRoute(req.method, path)) return res.status(404).json({ error: "not found" });
 
-  const query = req.originalUrl.includes("?") ? req.originalUrl.slice(req.originalUrl.indexOf("?")) : "";
-  const target = `${CRONCLAW_URL}/api/${path}${query}`;
+  const rawQuery = req.originalUrl.includes("?") ? req.originalUrl.slice(req.originalUrl.indexOf("?") + 1) : "";
+  let query = rawQuery;
 
   const headers: Record<string, string> = {};
   for (const h of FORWARD_REQUEST_HEADERS) {
     const v = req.headers[h];
     if (typeof v === "string") headers[h] = v;
   }
+
+  // EventSource can't set Last-Event-ID on its first connect, so the panel
+  // passes the byte offset it already rendered as ?from=. The browser's own
+  // reconnect header wins over it.
+  if (/^runs\/[^/]+\/stream$/.test(path)) {
+    const params = new URLSearchParams(rawQuery);
+    const from = params.get("from");
+    params.delete("from");
+    query = params.toString();
+    if (!headers["last-event-id"] && from && /^\d+$/.test(from)) headers["last-event-id"] = from;
+  }
+
+  const target = `${CRONCLAW_URL}/api/${path}${query ? `?${query}` : ""}`;
 
   const controller = new AbortController();
   const connectTimer = setTimeout(() => controller.abort(), CONNECT_TIMEOUT_MS);

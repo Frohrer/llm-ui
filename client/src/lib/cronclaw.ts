@@ -36,6 +36,8 @@ export interface Overview {
 }
 export interface RunDetail {
   run: RunView; task: Task | null; live: boolean; queued: number; transcriptBytes: number | null;
+  /** sourceSize is the byte offset just past the last complete line: the same unit as SSE ids. */
+  transcript: { stats: unknown; footer: unknown; init: unknown; sourceSize: number } | null;
   changes: { path: string; origin: string; added: number; removed: number; inferred: boolean }[];
   html: { timeline: string | null; changes: string; usage: string };
 }
