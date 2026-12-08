@@ -1,7 +1,7 @@
 import { Link, useLocation } from "wouter";
 import { useUser } from "@/hooks/use-user";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { MessageCircle, Plus, BarChart3, Wrench, Mic, Settings, ShieldCheck, Brain, CalendarClock } from "lucide-react";
+import { MessageCircle, Plus, BarChart3, Wrench, Mic, Settings, ShieldCheck, Brain, CalendarClock, KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useEffect, useRef, useState } from "react";
@@ -91,6 +91,12 @@ export function MainSidebar({
           <a className={navLinkClass("/custom-tools")}>
             <Wrench className="h-4 w-4 shrink-0" />
             Custom Tools
+          </a>
+        </Link>
+        <Link href="/credentials">
+          <a className={navLinkClass("/credentials")}>
+            <KeyRound className="h-4 w-4 shrink-0" />
+            Credentials
           </a>
         </Link>
         <Link href="/memory">

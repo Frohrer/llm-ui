@@ -13,6 +13,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Plus, Trash2, Edit2, Play, Code, Settings, Sparkles, Loader2, ArrowLeft } from 'lucide-react';
+import { CredentialPicker } from '@/components/credentials';
 
 interface CustomTool {
   id: number;
@@ -25,6 +26,7 @@ interface CustomTool {
     required?: string[];
   };
   packages?: string[];
+  credentials?: string[];
   is_enabled: boolean;
   is_shared: boolean;
   execution_count: number;
@@ -39,6 +41,7 @@ interface ToolFormData {
   python_code: string;
   parameters_schema: string; // JSON string
   packages: string[];
+  credentials: string[];
   is_enabled: boolean;
   is_shared: boolean;
 }
@@ -58,6 +61,7 @@ export default function CustomToolsPage() {
       required: []
     }, null, 2),
     packages: [],
+    credentials: [],
     is_enabled: true,
     is_shared: false,
   });
@@ -216,6 +220,7 @@ export default function CustomToolsPage() {
         required: []
       }, null, 2),
       packages: [],
+      credentials: [],
       is_enabled: true,
       is_shared: false,
     });
@@ -288,6 +293,7 @@ export default function CustomToolsPage() {
           python_code: formData.python_code,
           parameters,
           packages: formData.packages.length > 0 ? formData.packages : undefined,
+          credentials: formData.credentials,
         }),
         credentials: 'include',
       });
@@ -366,6 +372,7 @@ export default function CustomToolsPage() {
       python_code: tool.python_code,
       parameters_schema: JSON.stringify(tool.parameters_schema, null, 2),
       packages: tool.packages || [],
+      credentials: tool.credentials || [],
       is_enabled: tool.is_enabled,
       is_shared: tool.is_shared,
     });
@@ -535,6 +542,11 @@ export default function CustomToolsPage() {
                   Add Python packages that will be installed when running this tool. Useful when package names differ from import names (e.g., opencv-python vs cv2).
                 </p>
               </div>
+              <CredentialPicker
+                value={formData.credentials}
+                onChange={(credentials) => setFormData({ ...formData, credentials })}
+                shared={formData.is_shared}
+              />
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <Label htmlFor="parameters_schema">Parameters Schema (JSON)</Label>
@@ -852,6 +864,11 @@ export default function CustomToolsPage() {
                       {tool.is_enabled ? 'Enabled' : 'Disabled'}
                     </Badge>
                     {tool.is_shared && <Badge variant="outline">Shared</Badge>}
+                    {!!tool.credentials?.length && (
+                      <Badge variant="outline" title={tool.credentials.join(', ')}>
+                        {tool.credentials.length} {tool.credentials.length === 1 ? 'credential' : 'credentials'}
+                      </Badge>
+                    )}
                   </div>
                   <div className="text-sm text-muted-foreground">
                     <div>Executions: {tool.execution_count}</div>

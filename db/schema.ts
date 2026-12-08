@@ -1,4 +1,4 @@
-import { pgTable, text, serial, integer, timestamp, boolean, json, jsonb, real, customType } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, integer, timestamp, boolean, json, jsonb, real, customType, uniqueIndex } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { sql } from "drizzle-orm";
@@ -97,6 +97,7 @@ export const customTools = pgTable("custom_tools", {
   python_code: text("python_code").notNull(), // Python code to execute
   parameters_schema: jsonb("parameters_schema").notNull(), // JSON schema for parameters
   packages: jsonb("packages").default([]), // Python packages to install
+  credentials: jsonb("credentials").$type<string[]>().default([]), // Names of the owner's credentials injected as env vars
   is_enabled: boolean("is_enabled").default(true), // Whether the tool is active
   is_shared: boolean("is_shared").default(false), // Whether tool is shared across all users
   execution_count: integer("execution_count").default(0), // Track usage
@@ -104,6 +105,26 @@ export const customTools = pgTable("custom_tools", {
   created_at: timestamp("created_at").defaultNow().notNull(),
   updated_at: timestamp("updated_at").defaultNow().notNull(),
 });
+
+// Credentials - encrypted secrets that custom tools receive as environment variables.
+// Values are AES-256-GCM encrypted with CREDENTIALS_KEY and never returned by the API.
+export const credentials = pgTable("credentials", {
+  id: serial("id").primaryKey(),
+  user_id: integer("user_id").references(() => users.id, { onDelete: "cascade" }).notNull(),
+  name: text("name").notNull(), // Env var base name, e.g. GITHUB_TOKEN
+  kind: text("kind", { enum: ["secret", "login", "ssh_key"] }).notNull(),
+  username: text("username"), // login / ssh_key
+  url: text("url"), // login website or ssh host
+  note: text("note"),
+  value_encrypted: text("value_encrypted").notNull(), // v1:<iv>:<tag>:<ciphertext>, base64
+  hint: text("hint"), // e.g. "ghp_…" for secrets, never set for passwords or keys
+  length: integer("length").notNull(),
+  last_used_at: timestamp("last_used_at"),
+  created_at: timestamp("created_at").defaultNow().notNull(),
+  updated_at: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => ({
+  userName: uniqueIndex("credentials_user_name_idx").on(t.user_id, t.name),
+}));
 
 // User preferences table - stores user customization settings
 export const userPreferences = pgTable("user_preferences", {

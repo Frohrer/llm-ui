@@ -4,7 +4,9 @@ import { customTools } from '@db/schema';
 import { eq, and, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { refreshTools } from '../tools';
-import { runPythonTool } from '../tools/manual/run-python';
+import { executeCode } from '../tools/manual/run-python';
+import { buildToolCode } from '../tools/custom-tool-code';
+import { NAME_RE, envForTool } from '../credentials-service';
 import { generateText } from 'ai';
 import { getModelByName } from '../ai-sdk-providers';
 import { redactText } from '../pii-service';
@@ -22,6 +24,7 @@ const toolSchema = z.object({
     required: z.array(z.string()).optional(),
   }),
   packages: z.array(z.string()).optional(),
+  credentials: z.array(z.string().regex(NAME_RE)).max(50).optional(),
   is_enabled: z.boolean().optional(),
   is_shared: z.boolean().optional(),
 });
@@ -136,6 +139,7 @@ router.post('/api/custom-tools', async (req: Request, res: Response) => {
         python_code: toolData.python_code,
         parameters_schema: toolData.parameters_schema,
         packages: toolData.packages || [],
+        credentials: toolData.credentials || [],
         is_enabled: toolData.is_enabled ?? true,
         is_shared: toolData.is_shared ?? false,
         created_at: new Date(),
@@ -414,25 +418,13 @@ router.post('/api/custom-tools/test', async (req: Request, res: Response) => {
       return res.status(401).json({ error: 'Unauthorized' });
     }
 
-    const { python_code, parameters, packages: userPackages } = req.body;
+    const { python_code, parameters, packages: userPackages, credentials: credentialNames } = req.body;
 
     if (!python_code || typeof python_code !== 'string') {
       return res.status(400).json({ error: 'Python code is required' });
     }
 
-    // Build parameter assignments for the Python code
-    const paramsCode: string[] = [];
-    if (parameters && typeof parameters === 'object') {
-      for (const [key, value] of Object.entries(parameters)) {
-        const jsonValue = JSON.stringify(value);
-        paramsCode.push(`${key} = ${jsonValue}`);
-      }
-    }
-
-    // Combine parameter assignments with user's Python code
-    const fullCode = paramsCode.length > 0 
-      ? `import json\n\n# Test Parameters\n${paramsCode.join('\n')}\n\n# User code\n${python_code}`
-      : python_code;
+    const fullCode = buildToolCode(python_code, parameters, undefined, 'Test Parameters');
 
     // Auto-detect packages from code
     const detectedPackages = detectPackagesFromCode(fullCode);
@@ -447,13 +439,16 @@ router.post('/api/custom-tools/test', async (req: Request, res: Response) => {
     console.log(`[Custom Tools Test] Installing packages: ${packagesToInstall.join(', ') || 'none'}`);
 
     // Execute the Python code
-    const result = await runPythonTool.execute({
+    const { env, missing } = await envForTool(userId, credentialNames);
+    const result = await executeCode({
       code: fullCode,
+      language: 'python',
       packages: packagesToInstall,
-      timeout: 30
+      timeout: 30,
+      env,
     });
 
-    res.json(result);
+    res.json(missing.length ? { ...result, missing_credentials: missing } : result);
   } catch (error) {
     console.error('Error testing custom tool:', error);
     res.status(500).json({ 
