@@ -1,24 +1,26 @@
-import { useEffect, useRef, useState } from "react";
-import { Link, useParams } from "wouter";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useParams } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Loader2, Square } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Textarea } from "@/components/ui/textarea";
-import { Skeleton } from "@/components/ui/skeleton";
+import { ChevronDown, ExternalLink, GitBranch, Loader2, Square } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { cc, duration, when, CronclawError, type RunDetail } from "@/lib/cronclaw";
-import { Empty, ErrorState, Html, LampLabel, PageShell, useCronclawAccess } from "@/components/cronclaw/shared";
+import { cn } from "@/lib/utils";
+import { ago, cc, duration, when, CronclawError, type RunDetail } from "@/lib/cronclaw";
+import { Composer, Empty, ErrorState, Html, Shell, Spinner, StatusPill, useCronclawAccess } from "@/components/cronclaw/shared";
+
+const TIMELINE = cn(
+  "text-sm",
+  // Cronclaw's entries: one block each, separated by a hairline.
+  "[&_.entry]:border-b [&_.entry]:border-border/50 [&_.entry]:py-2.5 [&_.entry:last-child]:border-0",
+  "prose-pre:my-1 prose-pre:bg-background/60 prose-pre:text-xs prose-p:my-1",
+);
 
 /**
  * Live timeline. Cronclaw's stream replays the timeline from the start and then
  * follows it, so while a run is live we render only what the stream sends.
  */
-function LiveTimeline({ runId, onDone }: { runId: string; onDone: () => void }) {
+function LiveTimeline({ runId, onDone, scroller }: { runId: string; onDone: () => void; scroller: React.RefObject<HTMLDivElement> }) {
   const [entries, setEntries] = useState<string[]>([]);
   const [state, setState] = useState<"connecting" | "open" | "lost">("connecting");
-  const bottom = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
 
   useEffect(() => {
@@ -35,72 +37,59 @@ function LiveTimeline({ runId, onDone }: { runId: string; onDone: () => void }) 
   }, [runId, onDone]);
 
   useEffect(() => {
-    if (follow.current) bottom.current?.scrollIntoView({ block: "end" });
-  }, [entries]);
+    const el = scroller.current;
+    if (!el) return;
+    const onScroll = () => {
+      follow.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 120;
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, [scroller]);
 
   useEffect(() => {
-    const onScroll = () => {
-      follow.current = window.innerHeight + window.scrollY >= document.body.scrollHeight - 120;
-    };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+    const el = scroller.current;
+    if (el && follow.current) el.scrollTo({ top: el.scrollHeight });
+  }, [entries, scroller]);
 
   return (
     <div>
-      {state !== "open" && (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
-          {state === "connecting" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
-          {state === "connecting" ? "Connecting" : "Offline"}
-        </div>
-      )}
-      {entries.length === 0 && state === "open" ? <Empty>No output</Empty> : null}
-      {entries.map((html, i) => <Html key={i} html={html} />)}
-      <div ref={bottom} />
-    </div>
-  );
-}
-
-function Steer({ runId, queued }: { runId: string; queued: number }) {
-  const qc = useQueryClient();
-  const { toast } = useToast();
-  const [text, setText] = useState("");
-  const steer = useMutation({
-    mutationFn: () => cc<{ queued: number }>(`runs/${encodeURIComponent(runId)}/steer`, { method: "POST", json: { message: text } }),
-    onSuccess: () => {
-      setText("");
-      qc.invalidateQueries({ queryKey: ["cronclaw", "run", runId] });
-    },
-    onError: (e) =>
-      toast({ title: e instanceof CronclawError && e.status === 409 ? "Run ended" : "Steer failed", variant: "destructive" }),
-  });
-  return (
-    <div className="flex gap-2">
-      <Textarea
-        placeholder="Steer"
-        rows={2}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && text.trim()) steer.mutate();
-        }}
-      />
-      <div className="flex flex-col items-end justify-end gap-1">
-        {queued > 0 && <Badge variant="secondary">{queued} queued</Badge>}
-        <Button disabled={!text.trim() || steer.isPending} onClick={() => steer.mutate()}>
-          {steer.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Send"}
-        </Button>
+      {entries.map((html, i) => <Html key={i} html={html} className={TIMELINE} />)}
+      <div className="flex items-center gap-2 pt-3 text-xs text-muted-foreground">
+        {state === "lost" ? (
+          "Offline"
+        ) : (
+          <>
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-60" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-amber-400" />
+            </span>
+            {state === "connecting" ? "Connecting" : "Live"}
+          </>
+        )}
       </div>
     </div>
   );
 }
 
-function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+function Meta({ label, children }: { label: string; children: ReactNode }) {
   if (children === undefined || children === null || children === "") return null;
   return (
-    <div className="flex justify-between gap-4 py-1.5 text-sm">
-      <span className="text-muted-foreground">{label}</span>
-      <span className="text-right min-w-0 truncate">{children}</span>
+    <div className="min-w-0">
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className="mt-0.5 truncate text-sm tabular-nums">{children}</div>
+    </div>
+  );
+}
+
+function Fold({ title, children, defaultOpen }: { title: string; children: ReactNode; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(!!defaultOpen);
+  return (
+    <div className="rounded-2xl border">
+      <button onClick={() => setOpen((o) => !o)} className="flex w-full items-center justify-between px-4 py-3 text-sm font-semibold">
+        {title}
+        <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform", open && "rotate-180")} />
+      </button>
+      {open && <div className="overflow-x-auto px-4 pb-4">{children}</div>}
     </div>
   );
 }
@@ -110,6 +99,10 @@ export default function CronclawRunPage() {
   const access = useCronclawAccess();
   const qc = useQueryClient();
   const { toast } = useToast();
+  const scroller = useRef<HTMLDivElement>(null);
+  const [steer, setSteer] = useState("");
+  const [, tick] = useState(0);
+
   const q = useQuery({
     queryKey: ["cronclaw", "run", id],
     queryFn: () => cc<RunDetail>(`runs/${encodeURIComponent(id)}?window=all`),
@@ -118,101 +111,129 @@ export default function CronclawRunPage() {
     // While live the stream carries the timeline; poll the header facts slowly.
     refetchInterval: (query) => (query.state.data?.live ? 5_000 : false),
   });
+  const live = !!q.data?.live;
+
+  useEffect(() => {
+    if (!live) return;
+    const t = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(t);
+  }, [live]);
+
   const abort = useMutation({
     mutationFn: () => cc(`runs/${encodeURIComponent(id)}/abort`, { method: "POST" }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["cronclaw", "run", id] }),
-    onError: (e) =>
-      toast({ title: e instanceof CronclawError && e.status === 409 ? "Run ended" : "Abort failed", variant: "destructive" }),
+    onError: (e) => toast({ title: e instanceof CronclawError && e.status === 409 ? "Run ended" : "Abort failed", variant: "destructive" }),
+  });
+  const sendSteer = useMutation({
+    mutationFn: () => cc<{ queued: number }>(`runs/${encodeURIComponent(id)}/steer`, { method: "POST", json: { message: steer } }),
+    onSuccess: () => {
+      setSteer("");
+      qc.invalidateQueries({ queryKey: ["cronclaw", "run", id] });
+    },
+    onError: (e) => toast({ title: e instanceof CronclawError && e.status === 409 ? "Run ended" : "Steer failed", variant: "destructive" }),
   });
   const [onDone] = useState(() => () => qc.invalidateQueries({ queryKey: ["cronclaw", "run", id] }));
 
-  if (!access.isLoading && !access.data?.allowed) return <PageShell title="Run" back="/cronclaw"><Empty>Not allowed</Empty></PageShell>;
-  if (q.isLoading || access.isLoading) return <PageShell title="Run" back="/cronclaw"><Skeleton className="h-64 w-full" /></PageShell>;
-  if (q.error) return <PageShell title="Run" back="/cronclaw"><ErrorState error={q.error} /></PageShell>;
-
-  const { run, live, queued, html } = q.data!;
-  const started = run.startedAt ?? run.claimedAt;
+  const d = q.data;
+  const started = d ? d.run.startedAt ?? d.run.claimedAt : 0;
 
   return (
-    <PageShell
-      title={run.taskId}
+    <Shell
       back="/cronclaw"
+      scrollRef={scroller}
+      title={
+        d ? (
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="truncate text-base font-semibold">{d.run.taskId}</span>
+            <StatusPill lamp={d.run.lamp} />
+          </div>
+        ) : undefined
+      }
       actions={
         live ? (
-          <Button variant="destructive" size="sm" className="gap-1.5" disabled={abort.isPending} onClick={() => abort.mutate()}>
-            {abort.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Square className="h-3.5 w-3.5" />}
+          <button
+            disabled={abort.isPending}
+            onClick={() => abort.mutate()}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-500/40 px-2.5 text-sm text-red-600 transition-colors hover:bg-red-500/10 disabled:opacity-50 dark:text-red-400"
+          >
+            {abort.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Square className="h-3 w-3 fill-current" />}
             Abort
-          </Button>
+          </button>
         ) : null
       }
+      footer={
+        live ? (
+          <div className="space-y-1.5">
+            <Composer value={steer} onChange={setSteer} onSend={() => sendSteer.mutate()} sending={sendSteer.isPending} placeholder="Steer this run" />
+            {d!.queued > 0 && <div className="px-2 text-xs text-muted-foreground">{d!.queued} waiting to be read</div>}
+          </div>
+        ) : undefined
+      }
     >
-      <Card>
-        <CardContent className="pt-6 space-y-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <LampLabel lamp={run.lamp} />
-            <Badge variant="outline">{run.triggerKind}</Badge>
-            {run.prUrl && (
-              <a href={run.prUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm underline underline-offset-2">
-                Pull request <ExternalLink className="h-3 w-3" />
-              </a>
+      {q.isPending ? (
+        <Spinner />
+      ) : q.error ? (
+        <ErrorState error={q.error} />
+      ) : (
+        <div className="space-y-6">
+          <div className="space-y-3 px-1">
+            {d!.run.summary && <p className="text-[15px] leading-relaxed">{d!.run.summary}</p>}
+            {d!.run.error && (
+              <p className="rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-300">{d!.run.error}</p>
             )}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+              <span title={when(started)}>{d!.run.triggerKind === "manual" ? "Started by hand" : "Scheduled"} {ago(started)}</span>
+              {d!.run.branch && (
+                <span className="inline-flex items-center gap-1 font-mono text-xs">
+                  <GitBranch className="h-3.5 w-3.5" />
+                  {d!.run.branch}
+                </span>
+              )}
+              {d!.run.prUrl && (
+                <a href={d!.run.prUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-foreground hover:underline">
+                  Pull request
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+            </div>
           </div>
-          {run.summary && <p className="text-sm whitespace-pre-wrap">{run.summary}</p>}
-          {run.error && <p className="text-sm text-destructive whitespace-pre-wrap">{run.error}</p>}
-          <div className="divide-y">
-            <Fact label="Started">{when(started)}</Fact>
-            <Fact label="Duration">{run.endedAt ? duration(run.endedAt - started) : live ? duration(Date.now() - started) : ""}</Fact>
-            <Fact label="Branch">{run.branch}</Fact>
-            <Fact label="Model">{run.models}</Fact>
-            <Fact label="Turns">{run.turns}</Fact>
-            <Fact label="Cost">{run.costUsd !== undefined ? `$${run.costUsd.toFixed(2)}` : ""}</Fact>
-            <Fact label="Run">
-              <Link href={`/cronclaw/runs/${encodeURIComponent(run.id)}`}><a className="font-mono text-xs">{run.id}</a></Link>
-            </Fact>
+
+          <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-2xl bg-muted/40 px-4 py-3 sm:grid-cols-4">
+            <Meta label="Duration">{d!.run.endedAt ? duration(d!.run.endedAt - started) : duration(Date.now() - started)}</Meta>
+            <Meta label="Cost">{d!.run.costUsd !== undefined ? `$${d!.run.costUsd.toFixed(2)}` : "None"}</Meta>
+            <Meta label="Turns">{d!.run.turns ?? "None"}</Meta>
+            <Meta label="Model">{d!.run.models || "None"}</Meta>
           </div>
-        </CardContent>
-      </Card>
 
-      {live && (
-        <Card>
-          <CardContent className="pt-6">
-            <Steer runId={run.id} queued={queued} />
-          </CardContent>
-        </Card>
-      )}
+          <div>
+            <h2 className="mb-2 px-1 text-sm font-semibold">Timeline</h2>
+            <div className="rounded-2xl border bg-muted/20 px-4 py-2">
+              {live ? (
+                <LiveTimeline runId={d!.run.id} onDone={onDone} scroller={scroller} />
+              ) : d!.html.timeline ? (
+                <Html html={d!.html.timeline} className={TIMELINE} />
+              ) : (
+                <Empty>No transcript</Empty>
+              )}
+            </div>
+          </div>
 
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">Timeline</CardTitle>
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
-          {live ? (
-            <LiveTimeline runId={run.id} onDone={onDone} />
-          ) : html.timeline ? (
-            <Html html={html.timeline} />
-          ) : (
-            <Empty>No transcript</Empty>
+          {(d!.html.changes || d!.html.usage) && (
+            <div className="space-y-3">
+              {d!.html.changes && (
+                <Fold title="Changes" defaultOpen>
+                  <Html html={d!.html.changes} className="text-sm" />
+                </Fold>
+              )}
+              {d!.html.usage && (
+                <Fold title="Usage">
+                  <Html html={d!.html.usage} className="text-sm" />
+                </Fold>
+              )}
+            </div>
           )}
-        </CardContent>
-      </Card>
-
-      {html.changes && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Changes</CardTitle>
-          </CardHeader>
-          <CardContent className="overflow-x-auto"><Html html={html.changes} /></CardContent>
-        </Card>
+        </div>
       )}
-
-      {html.usage && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Usage</CardTitle>
-          </CardHeader>
-          <CardContent className="overflow-x-auto"><Html html={html.usage} /></CardContent>
-        </Card>
-      )}
-    </PageShell>
+    </Shell>
   );
 }

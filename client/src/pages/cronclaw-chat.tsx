@@ -1,29 +1,37 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "wouter";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Loader2, Paperclip, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Textarea } from "@/components/ui/textarea";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Clock, FileText } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { cc, proxied, when, CronclawError, type ChatMessage, type Conversation, type MessageFile } from "@/lib/cronclaw";
-import { Empty, ErrorState, Html, PageShell, useCronclawAccess } from "@/components/cronclaw/shared";
+import { cc, proxied, CronclawError, type ChatMessage, type Conversation, type MessageFile } from "@/lib/cronclaw";
+import { Composer, ErrorState, Html, Shell, Spinner, useCronclawAccess } from "@/components/cronclaw/shared";
 
 type Upload = { name: string; bytes: number; url: string; image: boolean; note: string };
 type Pending = { key: number; text: string; queued: boolean; failed?: boolean };
 
+/** Same label format as the main chat: "Today, 3:04 PM". */
+function stamp(ms: number): string {
+  const date = new Date(ms);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const yesterday = new Date(today.getTime() - 86400_000);
+  const time = date.toLocaleTimeString("default", { hour: "numeric", minute: "2-digit" });
+  if (date >= today) return `Today, ${time}`;
+  if (date >= yesterday) return `Yesterday, ${time}`;
+  return `${date.toLocaleDateString("default", { month: "short", day: "numeric" })}, ${time}`;
+}
+
 function Files({ files }: { files: MessageFile[] }) {
   if (!files.length) return null;
   return (
-    <div className="flex flex-wrap gap-2 mt-2">
+    <div className="mt-2 flex flex-wrap gap-2">
       {files.map((f, i) => {
         const url = proxied(f.url);
         if (f.image && url) {
           return (
-            <a key={i} href={url} target="_blank" rel="noopener noreferrer">
-              <img src={url} alt={f.name} className="max-h-48 rounded-md border" />
+            <a key={i} href={url} target="_blank" rel="noopener noreferrer" className="block overflow-hidden rounded-xl border">
+              <img src={url} alt={f.name} className="max-h-64 object-contain" />
             </a>
           );
         }
@@ -33,10 +41,13 @@ function Files({ files }: { files: MessageFile[] }) {
             href={url}
             target="_blank"
             rel="noopener noreferrer"
-            className={cn("inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs", !url && "pointer-events-none opacity-60")}
+            className={cn(
+              "inline-flex items-center gap-2 rounded-xl border bg-background px-3 py-2 text-sm transition-colors hover:bg-muted",
+              !url && "pointer-events-none opacity-60",
+            )}
           >
-            <FileText className="h-3.5 w-3.5" />
-            {f.name}
+            <FileText className="h-4 w-4 text-muted-foreground" />
+            <span className="max-w-[200px] truncate">{f.name}</span>
           </a>
         );
       })}
@@ -44,22 +55,43 @@ function Files({ files }: { files: MessageFile[] }) {
   );
 }
 
-function Message({ m, queued }: { m: ChatMessage; queued?: boolean }) {
-  const mine = m.role === "user";
+function UserBubble({ children, meta }: { children: React.ReactNode; meta: React.ReactNode }) {
   return (
-    <div className={cn("flex flex-col", mine ? "items-end" : "items-start")}>
-      <div
-        className={cn(
-          "max-w-[85%] rounded-2xl px-4 py-2.5 text-sm",
-          mine ? "bg-primary text-primary-foreground" : "bg-muted",
-        )}
-        title={when(m.at)}
-      >
-        <Html html={m.html} className="prose prose-sm dark:prose-invert max-w-none break-words [&_pre]:whitespace-pre-wrap" />
-        <Files files={m.files} />
-        {m.error && <p className="mt-1 text-xs text-destructive">{m.error}</p>}
+    <div className="mb-3 flex justify-end sm:mb-4 md:mb-6">
+      <div className="w-fit min-w-0 max-w-[85%] sm:max-w-[75%] md:max-w-[70%]">
+        <div className="rounded-3xl rounded-br-lg bg-muted px-3 py-2.5 sm:px-4 sm:py-3">{children}</div>
+        <div className="mt-1 flex items-center justify-end gap-1 px-1 text-xs text-muted-foreground">{meta}</div>
       </div>
-      {queued && <Badge variant="secondary" className="mt-1">Queued</Badge>}
+    </div>
+  );
+}
+
+function Queued() {
+  return (
+    <span className="inline-flex items-center gap-0.5 text-muted-foreground/70">
+      <Clock className="h-3 w-3" />
+      Queued
+    </span>
+  );
+}
+
+function Message({ m, queued }: { m: ChatMessage; queued?: boolean }) {
+  if (m.role === "user") {
+    return (
+      <UserBubble meta={queued ? <Queued /> : stamp(m.at)}>
+        <Html html={m.html} className="text-sm md:text-base [&_p]:my-0" />
+        <Files files={m.files} />
+      </UserBubble>
+    );
+  }
+  return (
+    <div className="mb-3 flex justify-start sm:mb-4 md:mb-6">
+      <div className="w-full min-w-0 max-w-full">
+        <Html html={m.html} className="text-sm md:text-base" />
+        <Files files={m.files} />
+        {m.error && <p className="mt-2 rounded-xl bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-300">{m.error}</p>}
+        <div className="mt-1.5 text-xs text-muted-foreground">{stamp(m.at)}</div>
+      </div>
     </div>
   );
 }
@@ -75,8 +107,7 @@ export default function CronclawChatPage() {
   const [pending, setPending] = useState<Pending[]>([]);
   // Texts Cronclaw accepted while mid-turn; they stay "Queued" until he replies after them.
   const [queuedTexts, setQueuedTexts] = useState<Set<string>>(() => new Set());
-  const fileInput = useRef<HTMLInputElement>(null);
-  const bottom = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const keyRef = useRef(0);
 
   const q = useQuery({
@@ -89,18 +120,20 @@ export default function CronclawChatPage() {
 
   const messages = q.data?.messages ?? [];
   const userCount = messages.filter((m) => m.role === "user").length;
-  const seenUsers = useRef(userCount);
+  const seenUsers = useRef<number | null>(null);
 
   // Drop optimistic bubbles once the server has the matching user messages.
   useEffect(() => {
+    if (!q.data) return;
+    if (seenUsers.current === null) seenUsers.current = userCount;
     const added = userCount - seenUsers.current;
     seenUsers.current = userCount;
     if (added > 0) setPending((p) => p.filter((x) => x.failed).concat(p.filter((x) => !x.failed).slice(added)));
-  }, [userCount]);
+  }, [userCount, q.data]);
 
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "end" });
-  }, [messages.length, pending.length]);
+    scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
+  }, [messages.length, pending.length, q.data?.working]);
 
   const upload = async (files: FileList | null) => {
     if (!files) return;
@@ -122,7 +155,6 @@ export default function CronclawChatPage() {
         setUploading((n) => n - 1);
       }
     }
-    if (fileInput.current) fileInput.current.value = "";
   };
 
   // Never blocks: Gorbachev queues messages that arrive mid-turn.
@@ -140,99 +172,73 @@ export default function CronclawChatPage() {
         json: { text: body },
       });
       setPending((p) => p.map((x) => (x.key === key ? { ...x, queued: r.queued } : x)));
-      if (r.queued) setQueuedTexts((q) => new Set(q).add(body));
+      if (r.queued) setQueuedTexts((s) => new Set(s).add(body));
       qc.invalidateQueries({ queryKey: ["cronclaw", "chat", id] });
     } catch (e) {
       setPending((p) => p.map((x) => (x.key === key ? { ...x, failed: true } : x)));
-      toast({
-        title: e instanceof CronclawError && e.offline ? "Offline" : "Send failed",
-        description: e instanceof CronclawError && e.offline ? undefined : (e as Error).message,
-        variant: "destructive",
-      });
+      toast({ title: e instanceof CronclawError && e.offline ? "Offline" : "Send failed", variant: "destructive" });
     }
   };
 
-  if (!access.isLoading && !access.data?.allowed) return <PageShell title="Chat" back="/cronclaw?tab=chat"><Empty>Not allowed</Empty></PageShell>;
-  if (q.isLoading || access.isLoading) return <PageShell title="Chat" back="/cronclaw?tab=chat"><Skeleton className="h-64 w-full" /></PageShell>;
-  if (q.error) return <PageShell title="Chat" back="/cronclaw?tab=chat"><ErrorState error={q.error} /></PageShell>;
-
-  const c = q.data!;
+  const c = q.data;
 
   return (
-    <PageShell
-      title={c.title || "Untitled"}
-      back="/cronclaw?tab=chat"
-      actions={c.repo ? <Badge variant="outline" className="hidden sm:inline-flex">{c.repo}</Badge> : null}
-    >
-      <div className="space-y-3 pb-40">
-        {messages.length === 0 && pending.length === 0 && <Empty>No messages</Empty>}
-        {messages.map((m, i) => (
-          <Message
-            key={m.id}
-            m={m}
-            queued={m.role === "user" && queuedTexts.has(m.text) && !messages.slice(i + 1).some((x) => x.role !== "user")}
+    <Shell
+      back="/cronclaw/chat"
+      scrollRef={scroller}
+      title={
+        c ? (
+          <div className="min-w-0">
+            <div className="truncate text-base font-semibold">{c.title || "Untitled"}</div>
+            {c.repo && <div className="truncate font-mono text-xs text-muted-foreground">{c.repo}</div>}
+          </div>
+        ) : undefined
+      }
+      footer={
+        c ? (
+          <Composer
+            value={text}
+            onChange={setText}
+            onSend={send}
+            placeholder="Message Gorbachev"
+            disabled={uploading > 0}
+            onAttach={upload}
+            attachments={uploads}
+            onRemoveAttachment={(i) => setUploads((u) => u.filter((_, j) => j !== i))}
+            uploading={uploading > 0}
+            autoFocus
           />
-        ))}
-        {pending.map((p) => (
-          <div key={p.key} className="flex flex-col items-end gap-1">
-            <div className={cn("max-w-[85%] rounded-2xl px-4 py-2.5 text-sm bg-primary text-primary-foreground whitespace-pre-wrap", "opacity-70")}>
-              {p.text}
-            </div>
-            {p.failed ? (
-              <span className="text-xs text-destructive">Not sent</span>
-            ) : p.queued ? (
-              <Badge variant="secondary">Queued</Badge>
-            ) : null}
-          </div>
-        ))}
-        {c.working && (
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            Working
-          </div>
-        )}
-        <div ref={bottom} />
-      </div>
-
-      <div className="fixed bottom-0 inset-x-0 bg-background/95 backdrop-blur border-t">
-        <div className="max-w-4xl mx-auto p-3 sm:px-6 space-y-2">
-          {(uploads.length > 0 || uploading > 0) && (
-            <div className="flex flex-wrap gap-2">
-              {uploads.map((u, i) => (
-                <Badge key={i} variant="secondary" className="gap-1">
-                  {u.name}
-                  <button aria-label={`Remove ${u.name}`} onClick={() => setUploads((x) => x.filter((_, j) => j !== i))}>
-                    <X className="h-3 w-3" />
-                  </button>
-                </Badge>
-              ))}
-              {uploading > 0 && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+        ) : undefined
+      }
+    >
+      {q.isPending ? (
+        <Spinner />
+      ) : q.error ? (
+        <ErrorState error={q.error} />
+      ) : (
+        <div className="pt-2">
+          {messages.map((m, i) => (
+            <Message
+              key={m.id}
+              m={m}
+              queued={m.role === "user" && queuedTexts.has(m.text) && !messages.slice(i + 1).some((x) => x.role !== "user")}
+            />
+          ))}
+          {pending.map((p) => (
+            <UserBubble
+              key={p.key}
+              meta={p.failed ? <span className="text-destructive">Not sent</span> : p.queued ? <Queued /> : "Sending"}
+            >
+              <div className="whitespace-pre-wrap break-words text-sm md:text-base">{p.text}</div>
+            </UserBubble>
+          ))}
+          {c!.working && (
+            <div className="loading-dots py-2 text-muted-foreground">
+              <span>.</span><span>.</span><span>.</span>
             </div>
           )}
-          <div className="flex gap-2 items-end">
-            <input ref={fileInput} type="file" multiple className="hidden" onChange={(e) => upload(e.target.files)} />
-            <Button variant="ghost" size="icon" aria-label="Attach" onClick={() => fileInput.current?.click()}>
-              <Paperclip className="h-4 w-4" />
-            </Button>
-            <Textarea
-              placeholder="Message Gorbachev"
-              rows={2}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  send();
-                }
-              }}
-              className="resize-none"
-            />
-            <Button onClick={send} disabled={(!text.trim() && uploads.length === 0) || uploading > 0}>
-              Send
-            </Button>
-          </div>
         </div>
-      </div>
-    </PageShell>
+      )}
+    </Shell>
   );
 }
