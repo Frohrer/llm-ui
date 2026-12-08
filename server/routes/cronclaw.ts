@@ -80,11 +80,18 @@ async function requireCronclawAccess(req: Request, res: Response, next: NextFunc
   next();
 }
 
-// Allowlist. Anything not matched here is a 404 and never reaches Cronclaw.
-// Secrets, ssh, instructions, notify and task create/edit/delete stay on cronclaw.home.
+// Allowlist: everything cronclaw.home's own dashboard calls. Anything not
+// matched is a 404 and never reaches Cronclaw. The one deliberate gap is
+// asks/:id/delivered: that is for the Telegram/email bridges, and marking an
+// ask delivered from here would stop it reaching them.
 const SEG = "[A-Za-z0-9_-][A-Za-z0-9_.-]*"; // no leading dot: rules out "." and ".."
-const ROUTES: Record<"GET" | "POST", RegExp[]> = {
+type Method = "GET" | "POST" | "PATCH" | "DELETE";
+const ROUTES: Record<Method, RegExp[]> = {
   GET: [
+    /^rules$/,
+    /^instructions$/,
+    /^secrets$/,
+    /^ssh$/,
     /^me$/,
     /^overview$/,
     /^tasks$/,
@@ -107,11 +114,23 @@ const ROUTES: Record<"GET" | "POST", RegExp[]> = {
     new RegExp(`^chat/${SEG}$`),
     /^chat\/uploads$/,
     new RegExp(`^asks/${SEG}/answer$`),
+    /^tasks$/,
+    /^instructions$/,
+    /^instructions\/restore$/,
+    /^secrets$/,
+    /^ssh$/,
+    new RegExp(`^ssh/${SEG}/(verify|removed|revoke)$`),
+  ],
+  PATCH: [new RegExp(`^tasks/${SEG}$`)],
+  DELETE: [
+    new RegExp(`^tasks/${SEG}$`),
+    new RegExp(`^secrets/${SEG}$`),
+    new RegExp(`^ssh/${SEG}$`),
   ],
 };
 
 export function isAllowedCronclawRoute(method: string, path: string): boolean {
-  const list = ROUTES[method as "GET" | "POST"];
+  const list = ROUTES[method as Method];
   return !!list && list.some((re) => re.test(path));
 }
 
@@ -123,6 +142,8 @@ function requestBody(req: Request): BodyInit | undefined {
   // express.json() already consumed JSON bodies; it keeps the raw bytes.
   const raw = (req as any).rawBody as Buffer | undefined;
   if (raw) return raw;
+  const declaresBody = Number(req.headers["content-length"] || 0) > 0 || req.headers["transfer-encoding"] !== undefined;
+  if (!declaresBody) return undefined;
   const type = (req.headers["content-type"] || "").toLowerCase();
   if (type.startsWith("application/x-www-form-urlencoded")) {
     return new URLSearchParams(req.body as Record<string, string>).toString();

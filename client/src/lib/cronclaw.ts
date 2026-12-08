@@ -139,3 +139,53 @@ export function duration(ms?: number | null): string {
   if (m < 60) return `${m}m ${s % 60}s`;
   return `${Math.floor(m / 60)}h ${m % 60}m`;
 }
+
+/* ---------- tasks ---------- */
+
+export interface TaskDetail {
+  task: Task; schedule: string; runs: RunView[]; health: TaskHealth; timeMs: number; throttle: Throttle;
+}
+export interface RunsPage {
+  runs: RunView[]; nextBefore: number | null; filter: { taskId: string | null }; throttle: Throttle;
+}
+export interface Me {
+  owner: string; via: string; throttle: Throttle; canCreateRepo: boolean; tz: string; now: number;
+}
+export type CronPreview =
+  | { ok: true; expr: string; tz: string; description: string | null; next: number[] }
+  | { ok: false; error: string };
+
+/* ---------- settings ---------- */
+
+export interface SecretKey {
+  name: string; prefix: string; length: number; repo?: string | null; note?: string | null; lastUsedAt?: number | null;
+}
+export interface Secrets { keyLocation: string; keys: SecretKey[] }
+
+export type HostStatus = "pending" | "active" | "revoked";
+export interface SshHost {
+  id: string; status: HostStatus; login: string; host: string; port: number; repo?: string | null; note?: string | null;
+  lastUsedAt?: number | null; lastError?: string | null; removedAt?: number | null; fingerprint: string;
+  /** Command to run on the machine to install the key (pending hosts). */
+  install?: string;
+  /** Command to run on the machine to remove the key (revoked hosts). */
+  remove?: string;
+}
+export interface SshUse { at: number; hostId: string | null; origin: string; command: string }
+export interface Ssh { available: boolean; hosts: SshHost[]; uses: SshUse[] }
+
+export interface RuleFile { repo: string; path: string; gist?: string; bytes: number; modified?: number | null }
+export interface Rules { files: RuleFile[]; repos: string[] }
+
+export interface Instructions {
+  path: string; exists: boolean; bytes: number; text: string; digest: string;
+  backups: { name: string; at?: number | null; bytes: number }[];
+}
+
+/** Human duration for limits, e.g. "30 min", "2 h". */
+export function durLong(ms: number): string {
+  const m = Math.round(ms / 60000);
+  if (m < 60) return `${m} min`;
+  const h = m / 60;
+  return Number.isInteger(h) ? `${h} h` : `${h.toFixed(1)} h`;
+}

@@ -14,7 +14,7 @@ import {
 } from "@/components/cronclaw/shared";
 
 /** Re-render every few seconds so relative times and live durations move. */
-function useTick(ms = 5000) {
+export function useTick(ms = 5000) {
   const [, set] = useState(0);
   useEffect(() => {
     const t = setInterval(() => set((n) => n + 1), ms);
@@ -67,7 +67,7 @@ function Activity({ series }: { series: Overview["series"] }) {
   );
 }
 
-function RunRow({ run }: { run: RunView }) {
+export function RunRow({ run }: { run: RunView }) {
   const started = run.startedAt ?? run.claimedAt;
   const live = !run.endedAt;
   return (
@@ -95,7 +95,7 @@ function RunRow({ run }: { run: RunView }) {
   );
 }
 
-function HealthBar({ pass, runs }: { pass: number; runs: number }) {
+export function HealthBar({ pass, runs }: { pass: number; runs: number }) {
   const pct = runs ? Math.round((pass / runs) * 100) : 0;
   return (
     <div className="w-20" title={runs ? `${pass} of ${runs} passed this week` : "No runs this week"}>
@@ -109,7 +109,7 @@ function HealthBar({ pass, runs }: { pass: number; runs: number }) {
   );
 }
 
-function TaskRows({ rows }: { rows: TaskRow[] }) {
+export function TaskRows({ rows }: { rows: TaskRow[] }) {
   const qc = useQueryClient();
   const [, navigate] = useLocation();
   const { toast } = useToast();
@@ -136,7 +136,9 @@ function TaskRows({ rows }: { rows: TaskRow[] }) {
           <div key={row.task.id} className={cn("flex items-center gap-3 px-4 py-3", !row.task.enabled && "opacity-50")}>
             {row.latest ? <LampDot lamp={row.latest.lamp} /> : <span className="h-2 w-2 shrink-0 rounded-full border border-muted-foreground/40" />}
             <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-medium">{row.task.id}</div>
+              <Link href={`/cronclaw/tasks/${encodeURIComponent(row.task.id)}`}>
+                <a className="block truncate text-sm font-medium hover:underline">{row.task.id}</a>
+              </Link>
               <div className="truncate text-sm text-muted-foreground" title={`${row.task.cron} (${row.task.tz})`}>
                 {row.task.enabled ? row.schedule : "Paused"}
               </div>

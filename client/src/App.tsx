@@ -1,4 +1,4 @@
-import { Switch, Route } from "wouter";
+import { Switch, Route, Redirect } from "wouter";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "./lib/queryClient";
 import { Toaster } from "@/components/ui/toaster";
@@ -14,6 +14,8 @@ import KnowledgePage from "@/pages/knowledge";
 import CronclawPage, { CronclawAsksPage, CronclawChatListPage } from "@/pages/cronclaw";
 import CronclawRunPage from "@/pages/cronclaw-run";
 import CronclawChatPage from "@/pages/cronclaw-chat";
+import { CronclawRunsPage, CronclawTaskEditPage, CronclawTaskPage, CronclawTasksPage } from "@/pages/cronclaw-tasks";
+import { CronclawCredentialsPage, CronclawInstructionsPage, CronclawRulesPage } from "@/pages/cronclaw-settings";
 import NotFound from "@/pages/not-found";
 import AuthPage from "@/pages/auth";
 
@@ -47,6 +49,15 @@ function Router() {
       <Route path="/cronclaw" component={CronclawPage} />
       <Route path="/cronclaw/chat" component={CronclawChatListPage} />
       <Route path="/cronclaw/asks" component={CronclawAsksPage} />
+      <Route path="/cronclaw/tasks" component={CronclawTasksPage} />
+      <Route path="/cronclaw/tasks/:id/edit">{(p) => <CronclawTaskEditPage id={p.id} />}</Route>
+      <Route path="/cronclaw/tasks/:id">{(p) => <CronclawTaskPage id={p.id} />}</Route>
+      <Route path="/cronclaw/runs" component={CronclawRunsPage} />
+      <Route path="/cronclaw/credentials" component={CronclawCredentialsPage} />
+      <Route path="/cronclaw/keys"><Redirect to="/cronclaw/credentials" /></Route>
+      <Route path="/cronclaw/hosts"><Redirect to="/cronclaw/credentials" /></Route>
+      <Route path="/cronclaw/rules" component={CronclawRulesPage} />
+      <Route path="/cronclaw/instructions" component={CronclawInstructionsPage} />
       <Route path="/cronclaw/runs/:id" component={CronclawRunPage} />
       <Route path="/cronclaw/chat/:id" component={CronclawChatPage} />
       <Route component={NotFound} />
