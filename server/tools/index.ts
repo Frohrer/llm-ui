@@ -5,7 +5,9 @@ import { manualTools } from './manual/index.js';
 import { db } from '@db';
 import { customTools } from '@db/schema';
 import { eq } from 'drizzle-orm';
-import { runPythonTool } from './manual/run-python.js';
+import { executeCode } from './manual/run-python.js';
+import { buildToolCode } from './custom-tool-code';
+import { envForTool } from '../credentials-service';
 import { truncateToolResult } from '../context-manager.js';
 import { restoreDeep } from '../pii-service';
 
@@ -142,26 +144,7 @@ async function loadCustomTools(): Promise<void> {
         parameters: customTool.parameters_schema as any,
         execute: async (params: any) => {
           try {
-            // Extract the parameters from the schema
-            const paramsList: string[] = [];
-            const paramsCode: string[] = [];
-            
-            if (customTool.parameters_schema && 
-                typeof customTool.parameters_schema === 'object' && 
-                'properties' in customTool.parameters_schema) {
-              const properties = (customTool.parameters_schema as any).properties || {};
-              
-              // Build parameter assignments for the Python code
-              for (const [key, value] of Object.entries(params)) {
-                const jsonValue = JSON.stringify(value);
-                paramsCode.push(`${key} = ${jsonValue}`);
-              }
-            }
-
-            // Combine parameter assignments with user's Python code
-            const fullCode = paramsCode.length > 0 
-              ? `import json\n\n# Parameters\n${paramsCode.join('\n')}\n\n# User code\n${customTool.python_code}`
-              : customTool.python_code;
+            const fullCode = buildToolCode(customTool.python_code, params, customTool.parameters_schema);
 
             // Use stored packages if available, otherwise auto-detect
             let packagesToInstall: string[] = [];
@@ -177,11 +160,18 @@ async function loadCustomTools(): Promise<void> {
               console.log(`[Custom Tool: ${customTool.name}] Auto-detected packages: ${detectedPackages.join(', ') || 'none'}`);
             }
 
-            // Execute the Python code using the run_python tool
-            const result = await runPythonTool.execute({
+            // Credentials come from the tool's owner: they chose both the code and the grant.
+            const { env, missing } = await envForTool(customTool.user_id, customTool.credentials);
+            if (missing.length) {
+              console.warn(`[Custom Tool: ${customTool.name}] missing credentials: ${missing.join(', ')}`);
+            }
+
+            const result = await executeCode({
               code: fullCode,
+              language: 'python',
               packages: packagesToInstall,
-              timeout: 30
+              timeout: 30,
+              env,
             });
 
             // Update execution statistics

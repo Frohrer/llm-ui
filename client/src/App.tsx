@@ -9,6 +9,7 @@ import StatsPage from "@/pages/stats";
 import PiiPage from "@/pages/pii";
 import CustomToolsPage from "@/pages/custom-tools";
 import MemoryPage from "@/pages/memory";
+import CredentialsPage from "@/pages/credentials";
 import VoiceChat from "@/pages/voice-chat";
 import KnowledgePage from "@/pages/knowledge";
 import CronclawPage, { CronclawAsksPage, CronclawChatListPage } from "@/pages/cronclaw";
@@ -43,6 +44,7 @@ function Router() {
       <Route path="/pii">{user.is_admin ? <PiiPage /> : <Home />}</Route>
       <Route path="/custom-tools" component={CustomToolsPage} />
       <Route path="/memory" component={MemoryPage} />
+      <Route path="/credentials" component={CredentialsPage} />
       <Route path="/voice-chat" component={VoiceChat} />
       <Route path="/voice-chat/:id" component={VoiceChat} />
       <Route path="/knowledge" component={KnowledgePage} />

@@ -4,7 +4,7 @@ import type { Tool } from './types';
 const SUPPORTED_LANGUAGES = ['python', 'node', 'ruby', 'bash', 'go'] as const;
 type Language = typeof SUPPORTED_LANGUAGES[number];
 
-function createCloudflareHeaders(): Record<string, string> {
+export function supakilnHeaders(): Record<string, string> {
   const headers: Record<string, string> = {};
   const clientId = process.env.CF_ACCESS_CLIENT_ID;
   const clientSecret = process.env.CF_ACCESS_CLIENT_SECRET;
@@ -21,6 +21,8 @@ interface ExecuteParams {
   packages?: string[];
   container_id?: string;
   timeout?: number;
+  /** Extra environment variables for this execution only (credentials). Never set by the model. */
+  env?: Record<string, string>;
 }
 
 interface ExecuteResult {
@@ -40,7 +42,7 @@ interface ExecuteResult {
   status_code?: number;
 }
 
-async function executeCode(params: ExecuteParams): Promise<ExecuteResult> {
+export async function executeCode(params: ExecuteParams): Promise<ExecuteResult> {
   if (!params || typeof params !== 'object') {
     return {
       success: false,
@@ -49,7 +51,7 @@ async function executeCode(params: ExecuteParams): Promise<ExecuteResult> {
     };
   }
 
-  const { code, language = 'python', packages = [], container_id, timeout = 30 } = params;
+  const { code, language = 'python', packages = [], container_id, timeout = 30, env } = params;
 
   const supakilnUrl = process.env.SUPAKILN_API_URL;
   if (!supakilnUrl) {
@@ -82,6 +84,9 @@ async function executeCode(params: ExecuteParams): Promise<ExecuteResult> {
     language,
     timeout: clampedTimeout,
   };
+  if (env && Object.keys(env).length > 0) {
+    executionData.env = env;
+  }
   if (container_id) {
     executionData.container_id = container_id;
   } else if (language !== 'bash' && language !== 'go') {
@@ -93,7 +98,7 @@ async function executeCode(params: ExecuteParams): Promise<ExecuteResult> {
   try {
     const response = await axios.post(`${supakilnUrl}/execute`, executionData, {
       timeout: (clampedTimeout + 10) * 1000,
-      headers: { 'Content-Type': 'application/json', ...createCloudflareHeaders() },
+      headers: { 'Content-Type': 'application/json', ...supakilnHeaders() },
     });
     const result = response.data || {};
 
@@ -193,7 +198,9 @@ export const runPythonTool: Tool = {
     },
     required: ['code'],
   },
-  execute: async (params: Omit<ExecuteParams, 'language'>) => executeCode({ ...params, language: 'python' }),
+  // Only the documented fields: the model must not be able to set `env`.
+  execute: async ({ code, packages, container_id, timeout }: Omit<ExecuteParams, 'language' | 'env'>) =>
+    executeCode({ code, packages, container_id, timeout, language: 'python' }),
 };
 
 export const runCodeTool: Tool = {
@@ -233,5 +240,7 @@ export const runCodeTool: Tool = {
     },
     required: ['code'],
   },
-  execute: executeCode,
+  // Only the documented fields: the model must not be able to set `env`.
+  execute: ({ code, language, packages, container_id, timeout }: Omit<ExecuteParams, 'env'>) =>
+    executeCode({ code, language, packages, container_id, timeout }),
 };
