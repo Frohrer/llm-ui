@@ -92,6 +92,8 @@ const SECTIONS = [
   { key: "credentials", label: "Credentials", href: "/cronclaw/credentials" },
   { key: "rules", label: "Rules", href: "/cronclaw/rules" },
   { key: "instructions", label: "Instructions", href: "/cronclaw/instructions" },
+  { key: "prompts", label: "Prompts", href: "/cronclaw/prompts" },
+  { key: "settings", label: "Settings", href: "/cronclaw/settings" },
 ] as const;
 export type Section = (typeof SECTIONS)[number]["key"];
 

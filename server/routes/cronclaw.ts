@@ -1,6 +1,8 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { Readable } from "stream";
+import fs from "fs";
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import { Agent, fetch as undiciFetch, type Dispatcher } from "undici";
 
 // Proxy to Cronclaw (Gorbachev's dashboard API on the Mac mini).
 // Cronclaw has no auth of its own: whoever reaches it acts as the owner.
@@ -11,7 +13,33 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 //      and none of the headers Cloudflare stamps on tunnelled traffic exist.
 // The browser never talks to Cronclaw directly.
 
-const CRONCLAW_URL = (process.env.CRONCLAW_URL || "http://192.168.2.119:8787").replace(/\/+$/, "");
+const CRONCLAW_URL = (process.env.CRONCLAW_URL || "https://192.168.2.119:8443").replace(/\/+$/, "");
+
+// Cronclaw's https front requires a client certificate signed by its own CA
+// (mTLS). Point these at PEM files, e.g. a read-only mount in the container.
+// The server certificate is verified against that same CA, never skipped.
+export function loadCronclawDispatcher(env: NodeJS.ProcessEnv = process.env): { dispatcher: Dispatcher | undefined; error: string | null } {
+  const files = { cert: env.CRONCLAW_TLS_CERT, key: env.CRONCLAW_TLS_KEY, ca: env.CRONCLAW_TLS_CA };
+  const set = Object.values(files).filter(Boolean).length;
+  // bodyTimeout 0: an SSE stream may sit idle between entries for a long time;
+  // the stream ends when either side closes it.
+  if (set === 0) return { dispatcher: new Agent({ bodyTimeout: 0 }), error: null };
+  if (set < 3) return { dispatcher: undefined, error: "CRONCLAW_TLS_CERT, CRONCLAW_TLS_KEY and CRONCLAW_TLS_CA must all be set" };
+  try {
+    const read = (p: string) => fs.readFileSync(p);
+    return {
+      dispatcher: new Agent({
+        bodyTimeout: 0,
+        connect: { cert: read(files.cert!), key: read(files.key!), ca: read(files.ca!) },
+      }),
+      error: null,
+    };
+  } catch (e) {
+    return { dispatcher: undefined, error: `cannot read cronclaw TLS files: ${e instanceof Error ? e.message : e}` };
+  }
+}
+const TLS = loadCronclawDispatcher();
+if (TLS.error) console.error(`[cronclaw] ${TLS.error}; the panel will show Offline`);
 const CF_TEAM_DOMAIN = process.env.CF_ACCESS_TEAM_DOMAIN || "frohrer.cloudflareaccess.com";
 const CF_AUD = process.env.CF_ACCESS_AUD || "";
 const LAN_HOSTS = new Set(
@@ -105,6 +133,9 @@ const ROUTES: Record<Method, RegExp[]> = {
     new RegExp(`^uploads/${SEG}$`),
     /^asks$/,
     /^cron$/,
+    /^prompts$/,
+    /^prompts\/[a-z][a-z-]*$/,
+    /^settings$/,
   ],
   POST: [
     new RegExp(`^tasks/${SEG}/run$`),
@@ -120,8 +151,11 @@ const ROUTES: Record<Method, RegExp[]> = {
     /^secrets$/,
     /^ssh$/,
     new RegExp(`^ssh/${SEG}/(verify|removed|revoke)$`),
+    /^prompts\/[a-z][a-z-]*$/,
+    /^prompts\/[a-z][a-z-]*\/(restore|reset)$/,
+    /^settings\/restore$/,
   ],
-  PATCH: [new RegExp(`^tasks/${SEG}$`)],
+  PATCH: [new RegExp(`^tasks/${SEG}$`), /^settings$/],
   DELETE: [
     new RegExp(`^tasks/${SEG}$`),
     new RegExp(`^secrets/${SEG}$`),
@@ -192,19 +226,21 @@ router.all("/*", async (req, res) => {
   const connectTimer = setTimeout(() => controller.abort(), CONNECT_TIMEOUT_MS);
   res.on("close", () => controller.abort());
 
-  let upstream: globalThis.Response;
+  let upstream: Awaited<ReturnType<typeof undiciFetch>>;
   try {
     const body = requestBody(req);
-    upstream = await fetch(target, {
+    if (!TLS.dispatcher) throw new Error(TLS.error ?? "no dispatcher");
+    upstream = await undiciFetch(target, {
       method: req.method,
       headers,
-      body,
+      body: body as any,
       signal: controller.signal,
       redirect: "manual",
-      // @ts-expect-error Node's fetch needs this for streamed request bodies
+      dispatcher: TLS.dispatcher,
       duplex: body instanceof ReadableStream ? "half" : undefined,
     });
-  } catch {
+  } catch (e) {
+    if (process.env.CRONCLAW_DEBUG) console.error("[cronclaw] upstream failed:", e);
     clearTimeout(connectTimer);
     if (!res.headersSent) res.status(502).json({ error: "offline" });
     return;

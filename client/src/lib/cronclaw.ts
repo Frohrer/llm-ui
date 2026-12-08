@@ -189,3 +189,35 @@ export function durLong(ms: number): string {
   const h = m / 60;
   return Number.isInteger(h) ? `${h} h` : `${h.toFixed(1)} h`;
 }
+
+/* ---------- prompts + settings ---------- */
+
+export type PromptScope = "chat" | "run" | "both";
+export interface Placeholder { name: string; required: boolean }
+export interface Backup { name: string; at?: number | null; bytes: number }
+export interface PromptSummary {
+  name: string; scope: PromptScope; digest: string; bytes: number; overridden: boolean; placeholders: Placeholder[];
+}
+export interface PromptView extends PromptSummary {
+  text: string;
+  /** The built-in text, applied again on reset. */
+  default: string;
+  backups: Backup[];
+}
+
+export type SettingValue = string | number | boolean;
+export interface SettingLimit { kind: string; min?: number; max?: number }
+export interface SettingsView {
+  settings: Record<string, SettingValue>;
+  defaults: Record<string, SettingValue>;
+  source: Record<string, "saved" | "default">;
+  limits: Record<string, SettingLimit>;
+  digest: string;
+  backups: Backup[];
+  telegram: { chats: { id: string | number; alerts: string }[] };
+}
+
+/** Placeholders used in a prompt text, e.g. {{repo}} -> "repo". */
+export function placeholdersIn(text: string): string[] {
+  return Array.from(new Set(Array.from(text.matchAll(/\{\{\s*([A-Za-z][A-Za-z0-9]*)\s*\}\}/g), (m) => m[1])));
+}
