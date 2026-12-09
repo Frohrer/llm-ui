@@ -8,7 +8,11 @@ import { cc, proxied, CronclawError, type ChatMessage, type Conversation, type M
 import { Composer, ErrorState, Html, Shell, Spinner, useCronclawAccess } from "@/components/cronclaw/shared";
 
 type Upload = { name: string; bytes: number; url: string; image: boolean; note: string };
-type Pending = { key: number; text: string; queued: boolean; failed?: boolean };
+/** `answers` is set when the message answered a question; it stays until he replies after it. */
+type Pending = {
+  key: number; text: string; queued: boolean; failed?: boolean;
+  answers?: { id: number; question: string; replies: number };
+};
 
 /** Same label format as the main chat: "Today, 3:04 PM". */
 function stamp(ms: number): string {
@@ -75,6 +79,16 @@ function Queued() {
   );
 }
 
+function Question({ text }: { text: string }) {
+  return (
+    <div className="mb-3 flex justify-start sm:mb-4 md:mb-6">
+      <div className="w-fit min-w-0 max-w-[85%] whitespace-pre-wrap break-words rounded-3xl rounded-bl-lg border border-primary/40 px-3 py-2.5 text-sm sm:max-w-[75%] sm:px-4 sm:py-3 md:max-w-[70%] md:text-base">
+        {text}
+      </div>
+    </div>
+  );
+}
+
 function Message({ m, queued }: { m: ChatMessage; queued?: boolean }) {
   if (m.role === "user") {
     return (
@@ -120,16 +134,28 @@ export default function CronclawChatPage() {
 
   const messages = q.data?.messages ?? [];
   const userCount = messages.filter((m) => m.role === "user").length;
+  const replyCount = messages.length - userCount;
   const seenUsers = useRef<number | null>(null);
 
   // Drop optimistic bubbles once the server has the matching user messages.
+  // An answer never becomes a message, so it is not counted here.
   useEffect(() => {
     if (!q.data) return;
     if (seenUsers.current === null) seenUsers.current = userCount;
     const added = userCount - seenUsers.current;
     seenUsers.current = userCount;
-    if (added > 0) setPending((p) => p.filter((x) => x.failed).concat(p.filter((x) => !x.failed).slice(added)));
+    if (added > 0) {
+      setPending((p) => {
+        let n = added;
+        return p.filter((x) => (n > 0 && !x.failed && !x.answers ? (n--, false) : true));
+      });
+    }
   }, [userCount, q.data]);
+
+  // An answer stays on screen until he replies after it.
+  useEffect(() => {
+    setPending((p) => p.filter((x) => !x.answers || x.answers.replies >= replyCount));
+  }, [replyCount]);
 
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
@@ -163,15 +189,21 @@ export default function CronclawChatPage() {
     const body = [text.trim(), ...notes].filter(Boolean).join("\n\n");
     if (!body) return;
     const key = ++keyRef.current;
+    const asked = q.data?.ask ?? null;
+    const replies = replyCount;
     setPending((p) => [...p, { key, text: body, queued: false }]);
     setText("");
     setUploads([]);
     try {
-      const r = await cc<{ ok: boolean; working: boolean; queued: boolean }>(`chat/${encodeURIComponent(id)}`, {
+      const r = await cc<{ ok: boolean; working: boolean; queued?: boolean; answered?: number }>(`chat/${encodeURIComponent(id)}`, {
         method: "POST",
         json: { text: body },
       });
-      setPending((p) => p.map((x) => (x.key === key ? { ...x, queued: r.queued } : x)));
+      // Cronclaw hands a message to the question he is waiting on, when there is one.
+      const answers = r.answered !== undefined
+        ? { id: r.answered, question: asked?.id === r.answered ? asked.question : "", replies }
+        : undefined;
+      setPending((p) => p.map((x) => (x.key === key ? { ...x, queued: !!r.queued, answers } : x)));
       if (r.queued) setQueuedTexts((s) => new Set(s).add(body));
       qc.invalidateQueries({ queryKey: ["cronclaw", "chat", id] });
     } catch (e) {
@@ -224,13 +256,16 @@ export default function CronclawChatPage() {
               queued={m.role === "user" && queuedTexts.has(m.text) && !messages.slice(i + 1).some((x) => x.role !== "user")}
             />
           ))}
+          {c!.ask && !pending.some((p) => p.answers?.id === c!.ask!.id) && <Question text={c!.ask.question} />}
           {pending.map((p) => (
-            <UserBubble
-              key={p.key}
-              meta={p.failed ? <span className="text-destructive">Not sent</span> : p.queued ? <Queued /> : "Sending"}
-            >
-              <div className="whitespace-pre-wrap break-words text-sm md:text-base">{p.text}</div>
-            </UserBubble>
+            <div key={p.key}>
+              {p.answers?.question && <Question text={p.answers.question} />}
+              <UserBubble
+                meta={p.failed ? <span className="text-destructive">Not sent</span> : p.answers ? "Answered" : p.queued ? <Queued /> : "Sending"}
+              >
+                <div className="whitespace-pre-wrap break-words text-sm md:text-base">{p.text}</div>
+              </UserBubble>
+            </div>
           ))}
           {c!.working && (
             <div className="loading-dots py-2 text-muted-foreground">

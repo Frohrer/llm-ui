@@ -51,6 +51,8 @@ export interface ChatMessage {
 export interface Conversation {
   id: string; title: string; repo: string | null; repoCreated: boolean; origin: string | null;
   working: boolean; messages: ChatMessage[];
+  /** The question he is waiting on in this thread, whichever channel carried it. */
+  ask?: { id: number; question: string } | null;
 }
 export interface Ask {
   id: number; question: string; conversation: string | null; conversationTitle: string | null;
