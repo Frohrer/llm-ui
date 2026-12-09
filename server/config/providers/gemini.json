@@ -4,8 +4,8 @@
   "icon": "SiGoogle",
   "models": [
     {
-      "id": "gemini-3-pro-preview",
-      "name": "Gemini 3 Pro",
+      "id": "gemini-3.1-pro-preview",
+      "name": "Gemini 3.1 Pro",
       "contextLength": 1048576,
       "defaultModel": true
     },

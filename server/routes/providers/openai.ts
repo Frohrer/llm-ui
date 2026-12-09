@@ -53,11 +53,11 @@ function extractResponseText(responseData: any): string {
   return "";
 }
 
-// Reasoning models (o1/o3/o4-mini, GPT-5 and GPT-5.x) reject custom temperature
+// Reasoning models (o1/o3/o4-mini, GPT-5 and later) reject custom temperature
 // and the legacy max_tokens param on Chat Completions. gpt-4o and older chat
 // models are NOT reasoning models and still accept temperature.
 function isReasoningModel(model: string): boolean {
-  return /^o\d/.test(model) || model.includes('gpt-5');
+  return /^o\d/.test(model) || /gpt-([5-9]|\d{2,})/.test(model);
 }
 
 // Initialize the OpenAI client
