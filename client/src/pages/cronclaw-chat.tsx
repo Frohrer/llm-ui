@@ -6,6 +6,7 @@ import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { cc, proxied, CronclawError, type ChatMessage, type Conversation, type MessageFile } from "@/lib/cronclaw";
 import { Composer, ErrorState, Html, Shell, Spinner, useCronclawAccess } from "@/components/cronclaw/shared";
+import { CallBar, CallButton, useVoiceCall } from "@/components/cronclaw/voice-call";
 
 type Upload = { name: string; bytes: number; url: string; image: boolean; note: string };
 /** `answers` is set when the message answered a question; it stays until he replies after it. */
@@ -123,6 +124,7 @@ export default function CronclawChatPage() {
   const [queuedTexts, setQueuedTexts] = useState<Set<string>>(() => new Set());
   const scroller = useRef<HTMLDivElement>(null);
   const keyRef = useRef(0);
+  const call = useVoiceCall(id);
 
   const q = useQuery({
     queryKey: ["cronclaw", "chat", id],
@@ -218,6 +220,7 @@ export default function CronclawChatPage() {
     <Shell
       back="/cronclaw/chat"
       scrollRef={scroller}
+      actions={q.data ? <CallButton call={call} /> : undefined}
       title={
         c ? (
           <div className="min-w-0">
@@ -228,6 +231,8 @@ export default function CronclawChatPage() {
       }
       footer={
         c ? (
+          <>
+          <CallBar call={call} />
           <Composer
             value={text}
             onChange={setText}
@@ -240,6 +245,7 @@ export default function CronclawChatPage() {
             uploading={uploading > 0}
             autoFocus
           />
+          </>
         ) : undefined
       }
     >

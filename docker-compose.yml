@@ -50,6 +50,8 @@ services:
       - CRONCLAW_TLS_CA=${CRONCLAW_TLS_CA:-/run/cronclaw-mtls/ca.crt}
       - CF_ACCESS_TEAM_DOMAIN=${CF_ACCESS_TEAM_DOMAIN:-frohrer.cloudflareaccess.com}
       - CF_ACCESS_AUD=${CF_ACCESS_AUD:-666f6e773ba0599660a732657f65b38d9ecd743a95be5bc547eacec606cf067b}
+      - NUANCE_API_KEY=${NUANCE_API_KEY}
+      - NUANCE_PERSONA_ID=${NUANCE_PERSONA_ID}
     depends_on:
       - db
     restart: unless-stopped
