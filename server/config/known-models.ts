@@ -90,7 +90,7 @@ export const KNOWN_GROK_MODELS: Record<string, { name: string; contextLength: nu
 };
 
 export const KNOWN_GEMINI_MODELS: Record<string, { name: string; contextLength: number }> = {
-  "gemini-3-pro-preview": { name: "Gemini 3 Pro Preview", contextLength: 1048576 },
+  "gemini-3.1-pro-preview": { name: "Gemini 3.1 Pro Preview", contextLength: 1048576 },
   "gemini-2.5-pro": { name: "Gemini 2.5 Pro", contextLength: 2000000 },
   "gemini-2.5-flash-image": { name: "Gemini 2.5 Flash Image", contextLength: 32768 },
   "gemini-2.5-flash": { name: "Gemini 2.5 Flash", contextLength: 2000000 },
