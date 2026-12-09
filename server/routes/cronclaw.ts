@@ -3,6 +3,7 @@ import { Readable } from "stream";
 import fs from "fs";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { Agent, fetch as undiciFetch, type Dispatcher } from "undici";
+import { mintVoiceToken } from "./nuance";
 
 // Proxy to Cronclaw (Gorbachev's dashboard API on the Mac mini).
 // Cronclaw has no auth of its own: whoever reaches it acts as the owner.
@@ -195,6 +196,9 @@ router.get("/_access", async (req, res) => {
 });
 
 router.use(requireCronclawAccess);
+
+// Handled here, not proxied: the Nuance key lives on this server.
+router.post("/voice/token", mintVoiceToken);
 
 router.all("/*", async (req, res) => {
   const path = req.path.replace(/^\/+/, "");
