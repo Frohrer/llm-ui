@@ -204,6 +204,12 @@ export const piiEntities = pgTable("pii_entities", {
   source: text("source", {
     enum: ["regex", "classifier", "manual"],
   }).default("manual").notNull(),
+  // Second opinion from a hosted LLM (Claude Sonnet) on whether a detector
+  // find is really PII. null = never checked. "not_pii" verdicts demote the
+  // entity to false_positive (detector finds only; manual entries are kept).
+  llm_verdict: text("llm_verdict", { enum: ["pii", "not_pii"] }),
+  llm_reason: text("llm_reason"),
+  llm_checked_at: timestamp("llm_checked_at"),
   created_at: timestamp("created_at").defaultNow().notNull(),
   updated_at: timestamp("updated_at").defaultNow().notNull(),
 });
@@ -216,6 +222,9 @@ export const piiSettings = pgTable("pii_settings", {
   // ONNX model (transformers.js) so classification never leaves the machine.
   classifier_enabled: boolean("classifier_enabled").default(false).notNull(),
   classifier_model: text("classifier_model").default("onnx-community/distilbert-NER-ONNX").notNull(),
+  // Ask Claude Sonnet to confirm each new NER find. Sends the candidate value
+  // and a short, otherwise-redacted snippet around it to the Anthropic API.
+  llm_verify_enabled: boolean("llm_verify_enabled").default(true).notNull(),
   updated_at: timestamp("updated_at").defaultNow().notNull(),
 });
 

@@ -3,6 +3,7 @@ import { db } from "@db";
 import { piiEntities, piiSettings } from "@db/schema";
 import { desc, eq } from "drizzle-orm";
 import { invalidatePiiCache, registerEntity } from "../../pii-service";
+import { cleanupPiiEntitiesWithLlm, isLlmVerifierAvailable } from "../../pii-llm-verify";
 
 const router = express.Router();
 
@@ -18,7 +19,7 @@ router.get("/settings", async (_req: Request, res: Response) => {
     if (!row) {
       [row] = await db.insert(piiSettings).values({}).returning();
     }
-    res.json(row);
+    res.json({ ...row, llm_verifier_available: isLlmVerifierAvailable() });
   } catch (error) {
     console.error("Error fetching PII settings:", error);
     res.status(500).json({ error: "Failed to fetch PII settings" });
@@ -27,14 +28,15 @@ router.get("/settings", async (_req: Request, res: Response) => {
 
 /**
  * PUT /api/admin/pii/settings
- * Body: { enabled?, classifier_enabled?, classifier_model? }
+ * Body: { enabled?, classifier_enabled?, classifier_model?, llm_verify_enabled? }
  */
 router.put("/settings", async (req: Request, res: Response) => {
   try {
-    const { enabled, classifier_enabled, classifier_model } = req.body;
+    const { enabled, classifier_enabled, classifier_model, llm_verify_enabled } = req.body;
     const updates: Record<string, any> = { updated_at: new Date() };
     if (typeof enabled === "boolean") updates.enabled = enabled;
     if (typeof classifier_enabled === "boolean") updates.classifier_enabled = classifier_enabled;
+    if (typeof llm_verify_enabled === "boolean") updates.llm_verify_enabled = llm_verify_enabled;
     if (typeof classifier_model === "string" && classifier_model.trim()) {
       updates.classifier_model = classifier_model.trim();
     }
@@ -50,7 +52,7 @@ router.put("/settings", async (req: Request, res: Response) => {
       .returning();
 
     invalidatePiiCache();
-    res.json(updated);
+    res.json({ ...updated, llm_verifier_available: isLlmVerifierAvailable() });
   } catch (error) {
     console.error("Error updating PII settings:", error);
     res.status(500).json({ error: "Failed to update PII settings" });
@@ -162,6 +164,32 @@ router.delete("/entities/:id", async (req: Request, res: Response) => {
   } catch (error) {
     console.error("Error deleting PII entity:", error);
     res.status(500).json({ error: "Failed to delete PII entity" });
+  }
+});
+
+/**
+ * POST /api/admin/pii/cleanup
+ * Ask Claude Sonnet to judge every active detector find (manual entries are
+ * left alone) and demote the ones that are not PII to false_positive.
+ * Sends the candidate values to the Anthropic API.
+ */
+let cleanupRunning = false;
+router.post("/cleanup", async (_req: Request, res: Response) => {
+  if (!isLlmVerifierAvailable()) {
+    return res.status(400).json({ error: "ANTHROPIC_API_KEY is not configured" });
+  }
+  if (cleanupRunning) {
+    return res.status(409).json({ error: "A cleanup is already running" });
+  }
+  cleanupRunning = true;
+  try {
+    const result = await cleanupPiiEntitiesWithLlm();
+    res.json(result);
+  } catch (error) {
+    console.error("Error running PII cleanup:", error);
+    res.status(500).json({ error: "Failed to run PII cleanup" });
+  } finally {
+    cleanupRunning = false;
   }
 });
 
