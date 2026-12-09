@@ -156,7 +156,12 @@ router.post("/import/code-home", async (req: Request, res: Response) => {
         skipped.push(name);
         continue;
       }
-      const { data } = await axios.get<{ value: string }>(`${base}/env/${encodeURIComponent(name)}`, { headers, timeout: 10_000 });
+      // Supakiln lists names whose value it can no longer decrypt and answers 404 for them.
+      const { data } = await axios.get<{ value: string }>(`${base}/env/${encodeURIComponent(name)}`, {
+        headers,
+        timeout: 10_000,
+        validateStatus: (s) => (s >= 200 && s < 300) || s === 404,
+      });
       if (typeof data?.value !== "string" || !data.value) {
         skipped.push(name);
         continue;
