@@ -44,12 +44,13 @@ services:
       - OLLAMA_CF_CLIENT_SECRET=${OLLAMA_CF_CLIENT_SECRET}
       - SYSTEM_MODEL=${SYSTEM_MODEL:-gpt-4o}
       - CRONCLAW_URL=${CRONCLAW_URL:-https://192.168.2.119:8443}
-      - CRONCLAW_LAN_HOSTS=${CRONCLAW_LAN_HOSTS:-ai.home}
       - CRONCLAW_TLS_CERT=${CRONCLAW_TLS_CERT:-/run/cronclaw-mtls/llm-ui.crt}
       - CRONCLAW_TLS_KEY=${CRONCLAW_TLS_KEY:-/run/cronclaw-mtls/llm-ui.key}
       - CRONCLAW_TLS_CA=${CRONCLAW_TLS_CA:-/run/cronclaw-mtls/ca.crt}
       - CF_ACCESS_TEAM_DOMAIN=${CF_ACCESS_TEAM_DOMAIN:-frohrer.cloudflareaccess.com}
       - CF_ACCESS_AUD=${CF_ACCESS_AUD:-666f6e773ba0599660a732657f65b38d9ecd743a95be5bc547eacec606cf067b}
+      - LAN_HOSTS=${LAN_HOSTS:-ai.home}
+      - LAN_USER_EMAIL=${LAN_USER_EMAIL}
       - NUANCE_API_KEY=${NUANCE_API_KEY}
       - NUANCE_PERSONA_ID=${NUANCE_PERSONA_ID}
     depends_on:
@@ -60,8 +61,6 @@ services:
 
   db:
     image: postgres:15-alpine
-    ports:
-      - "5432:5432"
     environment:
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}

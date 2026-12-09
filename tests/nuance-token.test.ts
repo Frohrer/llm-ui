@@ -18,7 +18,7 @@ const fake = http.createServer((req, res) => {
 });
 await new Promise<void>((r) => fake.listen(0, "127.0.0.1", r));
 process.env.NUANCE_API_URL = `http://127.0.0.1:${(fake.address() as AddressInfo).port}`;
-process.env.CRONCLAW_LAN_HOSTS = "ai.home";
+process.env.LAN_HOSTS = "ai.home";
 
 const { default: router } = await import("../server/routes/cronclaw");
 const app = express();

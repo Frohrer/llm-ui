@@ -1,7 +1,9 @@
 import type { Request, Response, NextFunction } from "express";
+import type { IncomingMessage } from "http";
 import { db } from "@db";
 import { users } from "@db/schema";
 import { eq } from "drizzle-orm";
+import { isLanRequest, verifyCloudflareLogin } from "../cloudflare-access";
 
 declare global {
   namespace Express {
@@ -33,63 +35,34 @@ const adminEmails = new Set(
     .filter(Boolean)
 );
 
+// ai.home requests (see isLanRequest) sign in as this one account.
+const lanUserEmail = (process.env.LAN_USER_EMAIL || "").trim() || "test@example.com";
+
+export async function resolveUserEmail(req: IncomingMessage): Promise<string | null> {
+  const login = await verifyCloudflareLogin(req);
+  if (login) return "email" in login ? login.email : null;
+  if (isLanRequest(req)) return lanUserEmail;
+  return null;
+}
+
+export async function findOrCreateUser(email: string) {
+  const [user] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+  if (user) return user;
+  const [created] = await db.insert(users).values({ email }).returning();
+  return created;
+}
+
 export async function cloudflareAuthMiddleware(
   req: Request,
   res: Response,
   next: NextFunction
 ) {
-  const isDevelopment = process.env.NODE_ENV !== 'production';
-  const userEmail = req.headers["cf-access-authenticated-user-email"];
-
-  // If no Cloudflare header in production, return unauthorized
-  if (!isDevelopment && !userEmail) {
-    return res.status(401).json({ error: "Unauthorized - No valid Cloudflare authentication" });
-  }
-
   try {
-    let user;
-
-    if (!userEmail && isDevelopment) {
-      // In development, use a test user if no Cloudflare header
-      const testEmail = 'test@example.com';
-      [user] = await db
-        .select()
-        .from(users)
-        .where(eq(users.email, testEmail))
-        .limit(1);
-
-      if (!user) {
-        const [newUser] = await db
-          .insert(users)
-          .values({
-            email: testEmail,
-          })
-          .returning();
-        user = newUser;
-      }
-    } else if (typeof userEmail === "string") {
-      // Try to find existing user with Cloudflare email
-      [user] = await db
-        .select()
-        .from(users)
-        .where(eq(users.email, userEmail))
-        .limit(1);
-
-      // Create new user if they don't exist
-      if (!user) {
-        const [newUser] = await db
-          .insert(users)
-          .values({
-            email: userEmail,
-          })
-          .returning();
-        user = newUser;
-      }
+    const email = await resolveUserEmail(req);
+    if (!email) {
+      return res.status(401).json({ error: "Unauthorized - No valid Cloudflare authentication" });
     }
-
-    if (!user) {
-      return res.status(401).json({ error: "Failed to authenticate user" });
-    }
+    const user = await findOrCreateUser(email);
 
     // Attach user to request — env var overrides DB flag
     const isAdmin = user.is_admin || adminEmails.has(user.email.toLowerCase());
