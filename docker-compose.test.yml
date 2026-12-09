@@ -37,7 +37,6 @@ services:
       - CF_ACCESS_CLIENT_ID=${CF_ACCESS_CLIENT_ID}
       - CF_ACCESS_CLIENT_SECRET=${CF_ACCESS_CLIENT_SECRET}
       - LAN_HOSTS=app,localhost
-      - LAN_USER_EMAIL=test@example.com
     depends_on:
       db:
         condition: service_healthy

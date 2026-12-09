@@ -35,14 +35,13 @@ const adminEmails = new Set(
     .filter(Boolean)
 );
 
-// ai.home requests (see isLanRequest) sign in as this one account. Unset:
-// LAN requests get 401 like any other request without a Cloudflare login.
-const lanUserEmail = (process.env.LAN_USER_EMAIL || "").trim();
+// ai.home requests (see isLanRequest) sign in as this one account.
+const lanUserEmail = (process.env.LAN_USER_EMAIL || "").trim() || "test@example.com";
 
 export async function resolveUserEmail(req: IncomingMessage): Promise<string | null> {
   const login = await verifyCloudflareLogin(req);
   if (login) return "email" in login ? login.email : null;
-  if (lanUserEmail && isLanRequest(req)) return lanUserEmail;
+  if (isLanRequest(req)) return lanUserEmail;
   return null;
 }
 

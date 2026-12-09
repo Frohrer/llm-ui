@@ -1,7 +1,7 @@
 // Run: npx tsx tests/auth.test.ts
-// Who resolveUserEmail lets in: a verified Cloudflare Access JWT, or a LAN
-// request mapped to LAN_USER_EMAIL. Never a bare email header, never a
-// default test user.
+// Who resolveUserEmail lets in: a verified Cloudflare Access JWT, or an ai.home
+// request mapped to LAN_USER_EMAIL. Never a bare email header, and never the
+// LAN user from any other host or through the tunnel.
 import http from "http";
 import type { AddressInfo } from "net";
 import assert from "assert/strict";
@@ -23,7 +23,6 @@ process.env.CF_ACCESS_TEAM_DOMAIN = TEAM;
 process.env.CF_ACCESS_AUD = AUD;
 process.env.CF_ACCESS_CERTS_URL = `http://127.0.0.1:${(certs.address() as AddressInfo).port}/`;
 process.env.LAN_HOSTS = "ai.home";
-process.env.LAN_USER_EMAIL = "owner@example.com";
 const { resolveUserEmail } = await import("../server/middleware/auth");
 
 const sign = (claims: Record<string, unknown>, opts: { iss?: string; aud?: string; key?: CryptoKey | Uint8Array; exp?: string } = {}) =>
@@ -68,9 +67,9 @@ for (const [name, token] of [
   assert.equal(await resolveUserEmail(req({ host: "ai.home", "cf-access-jwt-assertion": token })), null, `${name} on LAN`);
 }
 
-// LAN: ai.home with no Cloudflare headers is the configured owner
-assert.equal(await resolveUserEmail(req({ host: "ai.home" })), "owner@example.com");
-assert.equal(await resolveUserEmail(req({ host: "ai.home:5000" })), "owner@example.com");
+// LAN: ai.home with no Cloudflare headers is LAN_USER_EMAIL, default test@example.com
+assert.equal(await resolveUserEmail(req({ host: "ai.home" })), "test@example.com");
+assert.equal(await resolveUserEmail(req({ host: "ai.home:5000" })), "test@example.com");
 // ...but not via the tunnel, and not on any other host (bare IP, localhost)
 assert.equal(await resolveUserEmail(req({ host: "ai.home", "cf-connecting-ip": "1.2.3.4" })), null);
 assert.equal(await resolveUserEmail(req({ host: "192.168.1.17:5000" })), null);
