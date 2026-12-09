@@ -11,4 +11,4 @@ RUN npm i
 
 COPY . .
 
-CMD ["sh", "-c", "npm run check && npm run test:pii-scope"]
+CMD ["sh", "-c", "npm run check && npm run test:pii-scope && npm run test:auth"]

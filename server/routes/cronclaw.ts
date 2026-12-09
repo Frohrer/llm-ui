@@ -1,17 +1,16 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
 import { Readable } from "stream";
 import fs from "fs";
-import { createRemoteJWKSet, jwtVerify } from "jose";
 import { Agent, fetch as undiciFetch, type Dispatcher } from "undici";
 import { mintVoiceToken } from "./nuance";
+import { isLanRequest, verifyCloudflareLogin } from "../cloudflare-access";
 
 // Proxy to Cronclaw (Gorbachev's dashboard API on the Mac mini).
 // Cronclaw has no auth of its own: whoever reaches it acts as the owner.
 // So this router is the only gate, and it only opens for:
 //   1. a request carrying a Cloudflare Access JWT that verifies against the
 //      team's keys and this app's AUD, for an admin email, or
-//   2. a LAN request: Host is one of CRONCLAW_LAN_HOSTS (default ai.home)
-//      and none of the headers Cloudflare stamps on tunnelled traffic exist.
+//   2. a LAN request (see isLanRequest in ../cloudflare-access).
 // The browser never talks to Cronclaw directly.
 
 const CRONCLAW_URL = (process.env.CRONCLAW_URL || "https://192.168.2.119:8443").replace(/\/+$/, "");
@@ -41,14 +40,6 @@ export function loadCronclawDispatcher(env: NodeJS.ProcessEnv = process.env): { 
 }
 const TLS = loadCronclawDispatcher();
 if (TLS.error) console.error(`[cronclaw] ${TLS.error}; the panel will show Offline`);
-const CF_TEAM_DOMAIN = process.env.CF_ACCESS_TEAM_DOMAIN || "frohrer.cloudflareaccess.com";
-const CF_AUD = process.env.CF_ACCESS_AUD || "";
-const LAN_HOSTS = new Set(
-  (process.env.CRONCLAW_LAN_HOSTS ?? "ai.home")
-    .split(",")
-    .map((h) => h.trim().toLowerCase())
-    .filter(Boolean),
-);
 const ADMIN_EMAILS = new Set(
   (process.env.ADMIN_EMAILS || "")
     .split(",")
@@ -57,49 +48,18 @@ const ADMIN_EMAILS = new Set(
 );
 const CONNECT_TIMEOUT_MS = 8000;
 
-const jwks = createRemoteJWKSet(new URL(`https://${CF_TEAM_DOMAIN}/cdn-cgi/access/certs`));
-
-// Headers Cloudflare adds to every request that passes through its edge.
-// A client can't remove them, so their presence means "not LAN".
-const CLOUDFLARE_HEADERS = ["cf-ray", "cf-connecting-ip", "cf-access-jwt-assertion", "cf-visitor"];
-
 type Access = { allowed: true; via: "cloudflare" | "lan"; email?: string } | { allowed: false; reason: string };
 
-function readCookie(req: Request, name: string): string | undefined {
-  const raw = req.headers.cookie;
-  if (!raw) return undefined;
-  for (const part of raw.split(";")) {
-    const [k, ...v] = part.trim().split("=");
-    if (k === name) return decodeURIComponent(v.join("="));
-  }
-  return undefined;
-}
-
 export async function checkCronclawAccess(req: Request): Promise<Access> {
-  const token =
-    (req.headers["cf-access-jwt-assertion"] as string | undefined) || readCookie(req, "CF_Authorization");
-
-  if (token) {
-    if (!CF_AUD) return { allowed: false, reason: "CF_ACCESS_AUD not configured" };
-    try {
-      const { payload } = await jwtVerify(token, jwks, {
-        issuer: `https://${CF_TEAM_DOMAIN}`,
-        audience: CF_AUD,
-      });
-      const email = typeof payload.email === "string" ? payload.email.toLowerCase() : "";
-      if (!email) return { allowed: false, reason: "token has no email" };
-      const dbAdmin = req.user?.email?.toLowerCase() === email && req.user.is_admin;
-      if (ADMIN_EMAILS.has(email) || dbAdmin) return { allowed: true, via: "cloudflare", email };
-      return { allowed: false, reason: "not an admin" };
-    } catch {
-      return { allowed: false, reason: "invalid Cloudflare token" };
-    }
+  const login = await verifyCloudflareLogin(req);
+  if (login) {
+    if ("error" in login) return { allowed: false, reason: login.error };
+    const email = login.email.toLowerCase();
+    const dbAdmin = req.user?.email?.toLowerCase() === email && req.user.is_admin;
+    if (ADMIN_EMAILS.has(email) || dbAdmin) return { allowed: true, via: "cloudflare", email };
+    return { allowed: false, reason: "not an admin" };
   }
-
-  const host = (req.headers.host || "").toLowerCase().replace(/:\d+$/, "");
-  const viaCloudflare = CLOUDFLARE_HEADERS.some((h) => req.headers[h] !== undefined);
-  if (!viaCloudflare && LAN_HOSTS.has(host)) return { allowed: true, via: "lan" };
-
+  if (isLanRequest(req)) return { allowed: true, via: "lan" };
   return { allowed: false, reason: "no Cloudflare login" };
 }
 

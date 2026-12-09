@@ -2,53 +2,20 @@ import { WebSocket } from 'ws';
 import { IncomingMessage } from 'http';
 import { getToolDefinitions, executeTool } from '../tools';
 import { db } from '@db';
-import { users, conversations, messages } from '@db/schema';
+import { conversations, messages } from '@db/schema';
 import { eq } from 'drizzle-orm';
+import { findOrCreateUser, resolveUserEmail } from '../middleware/auth';
 
 // Brief system prompt optimized for voice responses
 const VOICE_SYSTEM_PROMPT = `You are a helpful AI assistant. Keep responses EXTREMELY brief since they're spoken aloud - aim for 1-2 sentences maximum. Be direct and conversational. Only elaborate if explicitly asked. Use tools when needed, but summarize results in one clear sentence.`;
 
 // Helper to get user from WebSocket request
 async function getUserFromRequest(req: IncomingMessage): Promise<{ id: number; email: string } | null> {
-  const isDevelopment = process.env.NODE_ENV !== 'production';
-  const userEmail = req.headers['cf-access-authenticated-user-email'];
-
   try {
-    let user;
-
-    if (!userEmail && isDevelopment) {
-      // In development, use a test user if no Cloudflare header
-      const testEmail = 'test@example.com';
-      [user] = await db
-        .select()
-        .from(users)
-        .where(eq(users.email, testEmail))
-        .limit(1);
-
-      if (!user) {
-        const [newUser] = await db
-          .insert(users)
-          .values({ email: testEmail })
-          .returning();
-        user = newUser;
-      }
-    } else if (typeof userEmail === 'string') {
-      [user] = await db
-        .select()
-        .from(users)
-        .where(eq(users.email, userEmail))
-        .limit(1);
-
-      if (!user) {
-        const [newUser] = await db
-          .insert(users)
-          .values({ email: userEmail })
-          .returning();
-        user = newUser;
-      }
-    }
-
-    return user ? { id: user.id, email: user.email } : null;
+    const email = await resolveUserEmail(req);
+    if (!email) return null;
+    const user = await findOrCreateUser(email);
+    return { id: user.id, email: user.email };
   } catch (error) {
     console.error('[Realtime Voice] Auth error:', error);
     return null;

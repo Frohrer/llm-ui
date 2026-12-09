@@ -4,6 +4,7 @@
 | --- | --- | --- |
 | `npm run check` | nothing | TypeScript |
 | `npm run test:pii-scope` | nothing | PII redaction scope, pure walkers |
+| `npm run test:auth` | nothing | Cloudflare Access JWT and LAN sign-in |
 | `npm run test:integration` | a throwaway Postgres in `DATABASE_URL` | PII scope and memory/conversation linkage against the real services |
 | `npm run test:ai-models` | provider API keys | live model calls |
 | `npm run test:agentic` | provider API keys | agentic loop |

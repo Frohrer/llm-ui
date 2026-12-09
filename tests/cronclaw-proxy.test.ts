@@ -66,7 +66,7 @@ async function main() {
   const fakePort = await listen(fake);
   process.env.CRONCLAW_URL = `http://127.0.0.1:${fakePort}`;
   process.env.CF_ACCESS_AUD = "test-aud";
-  process.env.CRONCLAW_LAN_HOSTS = "ai.home";
+  process.env.LAN_HOSTS = "ai.home";
   const { default: router, isAllowedCronclawRoute } = await import("../server/routes/cronclaw");
 
   const app = express();
