@@ -15,7 +15,6 @@ A production-ready chat interface with agentic mode powered by the Vercel AI SDK
 ✅ **Agentic Mode** - Multi-step reasoning with tool calling
 ✅ **Tool Integration** - Web search, calculator, website browsing, and more
 ✅ **Dockerized** - Production-ready containers
-✅ **Tested** - Automated integration tests
 
 ## Quick Start
 
@@ -35,66 +34,6 @@ A production-ready chat interface with agentic mode powered by the Vercel AI SDK
 docker-compose up
 
 # Visit http://localhost:5000
-```
-
-### Run Tests
-
-```bash
-# Dockerized test (recommended)
-npm run test:agentic
-
-# Or directly
-./test-agentic.sh
-```
-
-## Test Suite
-
-The test suite validates that agentic mode works correctly:
-
-1. ✅ Builds Docker containers
-2. ✅ Starts services (app + database)
-3. ✅ Waits for health checks
-4. ✅ Tests each provider with tool calling
-5. ✅ Validates responses
-6. ✅ Cleans up containers
-
-**What it tests:**
-- Model can use tools (browse_website)
-- Agentic loop works correctly
-- Multi-step reasoning functions
-- Tool results are processed
-
-### Test Output
-
-```
-[TEST] Step 1: Building Docker containers...
-✅ Build completed
-
-[TEST] Step 2: Starting services (app + database)...
-✅ Services started
-
-[TEST] Step 3: Waiting for services to be healthy...
-✅ App is healthy!
-
-[TEST] Step 4: Running agentic mode tests...
-
-================================================================================
-Testing OpenAI (gpt-4) - Agentic Mode
-================================================================================
-ℹ️  Tool called: browse_website
-✅ Tools were called (agentic mode working!)
-✅ OpenAI test passed!
-
-================================================================================
-Test Summary
-================================================================================
-✅ OpenAI: passed
-✅ Anthropic: passed
-
-🎉 All tests passed!
-
-[TEST] Step 5: Cleanup
-✅ Test suite completed successfully!
 ```
 
 ## Configuration
@@ -124,7 +63,6 @@ AZURE_SPEECH_REGION=...
 ### Docker Compose Files
 
 - `docker-compose.yml` - Production deployment
-- `docker-compose.test.yml` - Test environment with health checks
 
 ## Architecture
 
@@ -153,8 +91,6 @@ Final response
 - `server/agentic-workflow.ts` - Core agentic loop (AI SDK)
 - `server/ai-sdk-providers.ts` - Provider initialization
 - `server/tools/` - Available tools
-- `test-agentic-mode.mjs` - Integration tests
-- `Dockerfile.test` - Test container
 
 ## Development
 
@@ -166,9 +102,6 @@ npm install
 
 # Run dev server
 npm run dev
-
-# Run type checking
-npm run check
 
 # Build
 npm run build
@@ -185,7 +118,6 @@ npm run build
    }
    ```
 3. Update provider route to use AI SDK
-4. Add to test suite
 
 ### Adding Tools
 
@@ -216,18 +148,6 @@ Export it in `server/tools/manual/index.ts`.
 
 ## Troubleshooting
 
-### Tests Fail
-
-```bash
-# Check logs
-docker-compose -f docker-compose.test.yml logs app
-
-# Rebuild from scratch
-docker-compose -f docker-compose.test.yml down -v
-docker-compose -f docker-compose.test.yml build --no-cache
-./test-agentic.sh
-```
-
 ### Service Won't Start
 
 ```bash
@@ -249,27 +169,6 @@ echo $ANTHROPIC_API_KEY
 
 # Check they're passed to containers
 docker-compose config | grep API_KEY
-```
-
-## CI/CD
-
-### GitHub Actions
-
-```yaml
-name: Test Agentic Mode
-
-on: [push, pull_request]
-
-jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v3
-      - name: Run tests
-        env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: ./test-agentic.sh
 ```
 
 ## Performance
@@ -302,8 +201,7 @@ MIT
 1. Fork the repository
 2. Create a feature branch
 3. Make your changes
-4. Run tests: `npm run test:agentic`
-5. Submit a pull request
+4. Submit a pull request
 
 ## Support
 

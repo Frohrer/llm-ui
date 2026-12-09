@@ -14,8 +14,7 @@
  *   - anywhere inside that text, skip keys that are identifiers or wire
  *     format rather than prose (NON_CONTENT_KEYS).
  *
- * No DB imports here on purpose — the policy is pure and directly testable
- * (see tests/pii-scope.test.mjs).
+ * No DB imports here on purpose — the policy is pure.
  */
 
 /**
