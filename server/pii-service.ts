@@ -2,6 +2,7 @@ import { db } from "@db";
 import { piiEntities, piiSettings, type SelectPiiEntity } from "@db/schema";
 import { eq, sql } from "drizzle-orm";
 import { mapContentStrings, mapRequestStrings } from "./pii-scope";
+import { queuePiiVerification } from "./pii-llm-verify";
 
 /**
  * PII redaction service.
@@ -38,6 +39,7 @@ interface PiiSettingsRow {
   enabled: boolean;
   classifier_enabled: boolean;
   classifier_model: string;
+  llm_verify_enabled: boolean;
 }
 
 let settingsCache: { value: PiiSettingsRow; fetchedAt: number } | null = null;
@@ -67,6 +69,7 @@ export async function getPiiSettings(): Promise<PiiSettingsRow> {
       enabled: false,
       classifier_enabled: false,
       classifier_model: "onnx-community/distilbert-NER-ONNX",
+      llm_verify_enabled: true,
     };
     settingsCache = { value, fetchedAt: now };
     // Warm the NER pipeline in the background so the first redacted request
@@ -79,7 +82,12 @@ export async function getPiiSettings(): Promise<PiiSettingsRow> {
     return value;
   } catch (error) {
     console.error("[pii] failed to load settings, treating as disabled:", error);
-    return { enabled: false, classifier_enabled: false, classifier_model: "onnx-community/distilbert-NER-ONNX" };
+    return {
+      enabled: false,
+      classifier_enabled: false,
+      classifier_model: "onnx-community/distilbert-NER-ONNX",
+      llm_verify_enabled: false,
+    };
   }
 }
 
@@ -286,8 +294,11 @@ export async function redactText(text: string): Promise<string> {
       const spans = await detectPersonNames(text, settings.classifier_model);
       for (const span of spans) {
         if (c.knownValues.has(span.toLowerCase())) continue; // incl. false positives + allowlist
-        await registerEntity(span, "name", "classifier", "active");
+        const entity = await registerEntity(span, "name", "classifier", "active");
         c = await getCompiled();
+        if (entity && settings.llm_verify_enabled) {
+          queuePiiVerification(entity, buildVerificationSnippet(text, span, c));
+        }
       }
     } catch (err) {
       console.error("[pii] inline NER failed, continuing with dictionary+regex only:", err);
@@ -329,6 +340,37 @@ export async function redactRequest<T>(payload: T): Promise<T> {
   const settings = await getPiiSettings();
   if (!settings.enabled) return payload;
   return mapRequestStrings(payload, redactText) as Promise<T>;
+}
+
+/**
+ * Context for the Sonnet verifier: a short window around `value` in which
+ * every OTHER active entity is already replaced by its tag, so the only real
+ * PII candidate that leaves the machine is the one being judged.
+ */
+const SNIPPET_RADIUS = 150;
+
+function buildVerificationSnippet(
+  text: string,
+  value: string,
+  c: Awaited<ReturnType<typeof getCompiled>>,
+): string {
+  // Tag the whole text first, then cut the window: cutting first could split
+  // another name at the edge ("…deric Rohrer") so it no longer matches.
+  let tagged = text;
+  if (c.matcher) {
+    const self = value.toLowerCase();
+    c.matcher.lastIndex = 0;
+    tagged = text.replace(c.matcher, (m) => {
+      if (m.toLowerCase() === self) return m;
+      const tag = c.valueToTag.get(m.toLowerCase());
+      return tag ? `[${tag}]` : m;
+    });
+  }
+  const at = tagged.toLowerCase().indexOf(value.toLowerCase());
+  if (at < 0) return "";
+  const start = Math.max(0, at - SNIPPET_RADIUS);
+  const end = Math.min(tagged.length, at + value.length + SNIPPET_RADIUS);
+  return (start > 0 ? "…" : "") + tagged.slice(start, end) + (end < tagged.length ? "…" : "");
 }
 
 // ---------------------------------------------------------------------------
@@ -544,10 +586,14 @@ async function classify(text: string): Promise<void> {
   if (!settings.enabled || !settings.classifier_enabled) return;
 
   const spans = await detectPersonNames(text, settings.classifier_model);
-  const c = await getCompiled();
+  let c = await getCompiled();
   for (const value of spans) {
     if (c.knownValues.has(value.toLowerCase())) continue; // incl. false positives + allowlist
-    await registerEntity(value, "name", "classifier", "active");
+    const entity = await registerEntity(value, "name", "classifier", "active");
     console.log("[pii] classifier registered new name entity");
+    c = await getCompiled();
+    if (entity && settings.llm_verify_enabled) {
+      queuePiiVerification(entity, buildVerificationSnippet(text, value, c));
+    }
   }
 }

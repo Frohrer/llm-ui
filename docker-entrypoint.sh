@@ -105,6 +105,13 @@ if [ $? -ne 0 ]; then
     echo "Failed to apply memory/conversation cascade migration (may already be applied)"
 fi
 
+# PII: Sonnet verification columns (also created by db:push above)
+echo "Applying PII LLM verification migration..."
+psql -f migrations/0013_pii_llm_verify.sql
+if [ $? -ne 0 ]; then
+    echo "Failed to apply PII LLM verification migration (may already be applied)"
+fi
+
 echo "Database schema setup completed!"
 
 # Start the application

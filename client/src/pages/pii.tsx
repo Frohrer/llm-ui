@@ -12,7 +12,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
-import { ArrowLeft, Loader2, Plus, ShieldCheck, Trash2 } from 'lucide-react';
+import { ArrowLeft, Loader2, Plus, ShieldCheck, Sparkles, Trash2 } from 'lucide-react';
+import { useToast } from '@/hooks/use-toast';
 
 type PiiEntity = {
   id: number;
@@ -21,6 +22,9 @@ type PiiEntity = {
   tag: string;
   status: 'active' | 'false_positive' | 'allowlisted';
   source: 'regex' | 'classifier' | 'manual';
+  llm_verdict: 'pii' | 'not_pii' | null;
+  llm_reason: string | null;
+  llm_checked_at: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -30,6 +34,8 @@ type PiiSettings = {
   enabled: boolean;
   classifier_enabled: boolean;
   classifier_model: string;
+  llm_verify_enabled: boolean;
+  llm_verifier_available?: boolean;
 };
 
 const ENTITY_TYPES = ['name', 'email', 'phone', 'ssn', 'credit_card', 'ip', 'address', 'custom'];
@@ -52,6 +58,8 @@ export default function PiiPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'all' | PiiEntity['status']>('all');
+  const [cleaning, setCleaning] = useState(false);
+  const { toast } = useToast();
 
   // Add-entity form
   const [newValue, setNewValue] = useState('');
@@ -144,6 +152,34 @@ export default function PiiPage() {
     }
   };
 
+  const cleanupWithSonnet = async () => {
+    setCleaning(true);
+    try {
+      const r = await fetch('/api/admin/pii/cleanup', { method: 'POST' });
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        toast({ title: 'Cleanup failed', description: body.error ?? `HTTP ${r.status}`, variant: 'destructive' });
+        return;
+      }
+      const demoted: Array<{ value: string }> = body.demoted ?? [];
+      toast({
+        title: `Sonnet checked ${body.checked} entr${body.checked === 1 ? 'y' : 'ies'}`,
+        description:
+          (demoted.length
+            ? `Marked ${demoted.length} as false positive: ${demoted.slice(0, 8).map((d) => d.value).join(', ')}${demoted.length > 8 ? ', …' : ''}`
+            : 'Nothing to clean up.') +
+          (body.failedBatches ? ` ${body.failedBatches} batch(es) failed, see server log.` : ''),
+      });
+      const entitiesRes = await fetch('/api/admin/pii/entities');
+      if (entitiesRes.ok) setEntities(await entitiesRes.json());
+    } catch (err) {
+      console.error('Failed to run PII cleanup:', err);
+      toast({ title: 'Cleanup failed', description: String(err), variant: 'destructive' });
+    } finally {
+      setCleaning(false);
+    }
+  };
+
   const filtered = useMemo(
     () => (statusFilter === 'all' ? entities : entities.filter((e) => e.status === statusFilter)),
     [entities, statusFilter],
@@ -215,6 +251,26 @@ export default function PiiPage() {
                 onCheckedChange={(v) => updateSettings({ classifier_enabled: v })}
               />
             </div>
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-medium">Verify new names with Claude Sonnet</p>
+                <p className="text-xs text-muted-foreground">
+                  Each new name the local model finds is sent to Claude Sonnet for a second
+                  opinion; names it judges not to be PII (products, places, public figures) are
+                  moved to false positives. They stay redacted until Sonnet answers. This sends
+                  the candidate name and a short snippet around it, with other known PII
+                  already replaced by tags, to the Anthropic API.
+                  {settings && settings.llm_verifier_available === false && (
+                    <span className="block text-destructive">ANTHROPIC_API_KEY is not configured on the server.</span>
+                  )}
+                </p>
+              </div>
+              <Switch
+                checked={settings?.llm_verify_enabled ?? false}
+                disabled={loading || !settings?.enabled || !settings?.classifier_enabled}
+                onCheckedChange={(v) => updateSettings({ llm_verify_enabled: v })}
+              />
+            </div>
             {settings?.classifier_enabled && (
               <div className="flex items-center gap-3">
                 <Label htmlFor="classifier-model" className="text-sm shrink-0">Classifier model</Label>
@@ -278,7 +334,18 @@ export default function PiiPage() {
 
         <Card>
           <CardHeader className="space-y-3">
-            <CardTitle className="text-base">Dictionary</CardTitle>
+            <div className="flex items-center justify-between gap-3">
+              <CardTitle className="text-base">Dictionary</CardTitle>
+              <Button
+                variant="outline" size="sm" className="gap-2"
+                disabled={cleaning || loading || settings?.llm_verifier_available === false || counts.active === 0}
+                title="Send every redacted detector find (not manual entries) to Claude Sonnet and mark the ones that are not PII as false positives"
+                onClick={cleanupWithSonnet}
+              >
+                {cleaning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                Clean up with Sonnet
+              </Button>
+            </div>
             <Tabs value={statusFilter} onValueChange={(v) => setStatusFilter(v as typeof statusFilter)}>
               <TabsList className="h-auto flex-wrap justify-start">
                 <TabsTrigger value="all">All ({counts.all})</TabsTrigger>
@@ -343,6 +410,14 @@ export default function PiiPage() {
                       </TableCell>
                       <TableCell className="hidden md:table-cell text-xs text-muted-foreground">
                         {e.source}
+                        {e.llm_verdict && (
+                          <p
+                            className={e.llm_verdict === 'not_pii' ? 'text-yellow-700 dark:text-yellow-400' : ''}
+                            title={e.llm_reason ?? undefined}
+                          >
+                            Sonnet: {e.llm_verdict === 'pii' ? 'PII' : 'not PII'}
+                          </p>
+                        )}
                       </TableCell>
                       <TableCell className="hidden lg:table-cell text-xs text-muted-foreground whitespace-nowrap">
                         {formatDate(e.created_at)}
