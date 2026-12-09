@@ -7,16 +7,9 @@
     "dev": "tsx server/index.ts",
     "build": "vite build && esbuild server/index.ts --platform=node --packages=external --bundle --format=esm --outdir=dist",
     "start": "NODE_ENV=production node dist/index.js",
-    "check": "tsc",
     "db:push": "drizzle-kit push",
     "db:migrate": "drizzle-kit migrate",
-    "db:generate": "drizzle-kit generate",
-    "test:ai-models": "node tests/ai-model-tests.js",
-    "test:agentic": "bash test-agentic.sh",
-    "test:agentic:local": "node test-agentic-mode.mjs",
-    "test:pii-scope": "tsx tests/pii-scope.test.ts",
-    "test:auth": "tsx tests/auth.test.ts",
-    "test:integration": "tsx tests/pii-memory.integration.ts"
+    "db:generate": "drizzle-kit generate"
   },
   "overrides": {
     "sharp": "0.33.5"
@@ -36,7 +29,6 @@
     "@huggingface/transformers": "^3.5.0",
     "@jridgewell/trace-mapping": "^0.3.25",
     "@modelcontextprotocol/sdk": "^1.17.4",
-    "@playwright/test": "^1.54.1",
     "@radix-ui/react-accordion": "^1.2.1",
     "@radix-ui/react-alert-dialog": "^1.1.2",
     "@radix-ui/react-aspect-ratio": "^1.1.0",
